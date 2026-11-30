@@ -1,0 +1,25 @@
+step1 1a_no_in_container: PASS no measurement, 3 variables exported empty (printed 'unset'), DOCKER_RUN_ARGS has -e IAXL_IN_CONTAINER=1
+step1 1b_tp4_run1: PASS setvars 5541 ms, [accel_auto_config] done in 4.6 s, H2D 128 KB, D2H 128 KB, segments 1024,512,256,128,64,32, 4 workers, WQs wq0.0 wq2.0 wq4.0 wq6.0 
+    [accel_auto_config] DSA crossover H2D 128 KB, D2H 128 KB (0 = DSA faster up to 4096 KB), 4 of 4 workers (socket 0), 3.3 s
+    [accel_auto_config] QAT segment sizes by decompress GB/s: 1024 KB 20.0, 512 KB 19.8, 256 KB 19.4, 128 KB 18.5, 64 KB 17.2, 32 KB 15.2, 0.4 s
+step1 1b_tp4_run2: PASS setvars 5079 ms, [accel_auto_config] done in 4.2 s, H2D 128 KB, D2H 128 KB, segments 1024,512,256,128,64,32, 4 workers, WQs wq0.0 wq2.0 wq4.0 wq6.0 
+    [accel_auto_config] DSA crossover H2D 128 KB, D2H 128 KB (0 = DSA faster up to 4096 KB), 4 of 4 workers (socket 0), 2.9 s
+    [accel_auto_config] QAT segment sizes by decompress GB/s: 1024 KB 19.6, 512 KB 19.4, 256 KB 19.1, 128 KB 18.2, 64 KB 16.7, 32 KB 13.9, 0.3 s
+step1 1b_tp4_run3: PASS setvars 5085 ms, [accel_auto_config] done in 4.2 s, H2D 128 KB, D2H 128 KB, segments 1024,512,256,128,64,32, 4 workers, WQs wq0.0 wq2.0 wq4.0 wq6.0 
+    [accel_auto_config] DSA crossover H2D 128 KB, D2H 128 KB (0 = DSA faster up to 4096 KB), 4 of 4 workers (socket 0), 2.9 s
+    [accel_auto_config] QAT segment sizes by decompress GB/s: 1024 KB 19.5, 512 KB 19.4, 256 KB 19.2, 128 KB 18.2, 64 KB 16.6, 32 KB 13.9, 0.4 s
+step1 1d_tp8: FAIL status 0, H2D '128' D2H '128' segments '1024,512,256,128,64,32' (QAT line order '1024,512,256,128,64,32'), WQs used 'wq0.0 wq2.0 wq4.0 wq6.0 ' expected 'wq0.0 wq10.0 wq12.0 wq14.0 wq2.0 wq4.0 wq6.0 wq8.0 ', qat inits 1, iaa inits 0, see /home/pese/qiuyu/intel-accel-for-llm-1119/tests/accel_auto_config_dev/results/autodetect_20261130_091736/step1/1d_tp8.*
+step1 1e_dsa_off: PASS QAT only, segments 1024,512,256,128,64,32, [accel_auto_config] done in 1.3 s
+step1 1f_iaa_only: PASS IAXL_ZIP_SEGMENT_SIZE_KB=2048 without measuring, [accel_auto_config] done in 0.0 s
+step1 1g_preset: PASS preset 0, 0, 512 kept, nothing measured, [accel_auto_config] done in 0.0 s
+step1 1g_one_crossover: PASS preset H2D 0 kept, DSA measured, D2H 128 KB from the measurement (measured H2D 128 KB not used)
+step1 1g_shell_var: PASS not-exported 512 kept, QAT measured (1024,512,256,128,64,32 not used)
+step1 1h_rank3_fails: FAIL status '1', 577 ms, leftover '', see /home/pese/qiuyu/intel-accel-for-llm-1119/tests/accel_auto_config_dev/results/autodetect_20261130_091736/step1/1h_rank3_fails.*
+step1 1h_serve_stops: PASS './examples/kvshrink-vllm-serve.sh' exit 1 before vllm serve
+step1 1i_fork_gpu: PASS 4 forked children each saw only its own GPU (UUIDs match nvidia-smi)
+step2 2a_kvstore: PASS both calibrations ran, then 'Verification: passed'
+    [accel_auto_config] DSA crossover H2D 384 KB, D2H 128 KB (0 = DSA faster up to 4096 KB), 1 of 1 workers (socket 0), 1.2 s
+    [accel_auto_config] QAT segment sizes by decompress GB/s: 1024 KB 19.6, 512 KB 19.4, 256 KB 19.1, 128 KB 18.3, 64 KB 16.8, 32 KB 14.2, 0.6 s
+    Compression ratio: 1.387x (27.9%)|Compress throughput:   9.856 GB/s (512.00 MiB in 54.5 ms)|Decompress throughput: 16.362 GB/s (512.00 MiB in 32.8 ms)
+step2 2b_sweep: PASS | 512         | 1.392x |     9.02 |      20.70 |
+step2 2c_tensor_xfer: PASS exit 0, no DSA calibration (crossovers preset to 0), QAT calibration lines: 1

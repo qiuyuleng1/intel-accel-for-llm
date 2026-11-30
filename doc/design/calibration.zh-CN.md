@@ -617,3 +617,17 @@ vLLM 端到端（Qwen3.8-27B，TP=4，块 784 KB，4 个 prompt 各约 15,300 to
 - `run_tests.sh` 的三个 benchmark 全部通过；kvstore（1 个 rank）`1 of 1 workers (socket 0)`，分界值 384 / 128 KB，DSA 1.2 s。
 - vLLM 端到端（Qwen3.8-27B，TP=4，块 784 KB，3 轮）：4a GPU 0–3、4b GPU 4–7。两次都是 CPU 和 DSA 落在 GPU 所在 socket（4a socket 0：0-15…48-63、wq0.0–wq6.0；4b socket 1：64-79…112-127、wq8.0–wq14.0），分界值 128 / 128 KB，段大小 512 KB，第 3 轮全部命中，回答全对。`accel_auto_config` 用时 4a 4.8 s、4b 4.4 s。4a 有一个 Traceback，出现在 09:51:25 测试脚本发 SIGTERM 停 vLLM 之后（`serve.log` 第 503 行 `shutdown triggered` 之后），是 API server 报 `EngineDeadError`，和 7.2 的 3b 一样，按用户 11-27 的决定不管。
 
+### 7.6 预设值的处理挪到 setvars.sh（11-30）
+
+改动（同事 review 意见，用户 11-30 定）：
+- `tools/accel_auto_config.py` 不再直接输出配置变量，改为输出 `IAXL_DSA_H2D_CROSSOVER_KB_AUTO_DETECT`、`IAXL_DSA_D2H_CROSSOVER_KB_AUTO_DETECT`、`IAXL_ZIP_SEGMENT_SIZE_KB_AUTO_DETECT`；`setvars.sh` 用 `export X=${X:-${X_AUTO_DETECT:-}}` 决定最终值（预设的优先）。
+- Python 里的 `env_unset` 保留：变量都已设好的测量跳过，不白测。
+- DSA 改成两个分界值只要有一个没设就测，没设的那个用测出的值（以前要两个都没设才测，只设一个时另一个是 0）。
+- `examples/kvshrink-vllm-serve.sh` 去掉 `|| exit 1`（第一行 `#!/bin/bash -e` 已经会在 source 失败时退出），dev 测试改成用 `./examples/kvshrink-vllm-serve.sh` 调用。
+
+测试：`run_tests.sh` 测试 1（结果目录 `tests/accel_auto_config_dev/results/autodetect_20261130_092133`）全部通过；测试 2（`autodetect_20261130_091736`）全部通过。新加的两个用例：
+- 1g_one_crossover：只预设 `IAXL_DSA_H2D_CROSSOVER_KB=0`，DSA 测了，最终 H2D 0、D2H 128 KB（测出的值）。
+- 1g_shell_var：`IAXL_ZIP_SEGMENT_SIZE_KB=512` 只是 shell 变量、没 export，QAT 测了，最终仍是 512（以前会被测出的值覆盖）。
+
+`autodetect_20261130_091736` 的测试 1 有两个 FAIL（1d、1h），是 11-27 改成只测 rank 0 所在 socket、按 `CUDA_VISIBLE_DEVICES` 分 DSA 后测试期望没更新；改完期望后在 `autodetect_20261130_092133` 通过。
+

@@ -1,0 +1,21 @@
+step1 1a_no_in_container: PASS no measurement, 3 variables exported empty (printed 'unset'), DOCKER_RUN_ARGS has -e IAXL_IN_CONTAINER=1
+step1 1b_tp4_run1: PASS setvars 5756 ms, [accel_auto_config] done in 4.8 s, H2D 128 KB, D2H 128 KB, segments 1024,512,256,128,64,32, 4 of 4 workers, WQs wq0.0 wq2.0 wq4.0 wq6.0 
+    [accel_auto_config] DSA crossover H2D 128 KB, D2H 128 KB (0 = DSA faster up to 4096 KB), 4 of 4 workers (socket 0), 3.5 s
+    [accel_auto_config] QAT segment sizes by decompress GB/s: 1024 KB 19.7, 512 KB 19.6, 256 KB 19.0, 128 KB 18.1, 64 KB 16.8, 32 KB 14.1, 0.4 s
+step1 1b_tp4_run2: PASS setvars 5245 ms, [accel_auto_config] done in 4.3 s, H2D 128 KB, D2H 128 KB, segments 1024,512,256,128,64,32, 4 of 4 workers, WQs wq0.0 wq2.0 wq4.0 wq6.0 
+    [accel_auto_config] DSA crossover H2D 128 KB, D2H 128 KB (0 = DSA faster up to 4096 KB), 4 of 4 workers (socket 0), 3.0 s
+    [accel_auto_config] QAT segment sizes by decompress GB/s: 1024 KB 19.7, 512 KB 19.4, 256 KB 19.1, 128 KB 18.3, 64 KB 16.7, 32 KB 13.9, 0.4 s
+step1 1b_tp4_run3: PASS setvars 5097 ms, [accel_auto_config] done in 4.2 s, H2D 128 KB, D2H 128 KB, segments 512,1024,256,128,64,32, 4 of 4 workers, WQs wq0.0 wq2.0 wq4.0 wq6.0 
+    [accel_auto_config] DSA crossover H2D 128 KB, D2H 128 KB (0 = DSA faster up to 4096 KB), 4 of 4 workers (socket 0), 2.9 s
+    [accel_auto_config] QAT segment sizes by decompress GB/s: 512 KB 19.7, 1024 KB 19.6, 256 KB 19.2, 128 KB 18.1, 64 KB 17.1, 32 KB 14.1, 0.3 s
+step1 1d_tp8: PASS setvars 5245 ms, [accel_auto_config] done in 4.3 s, H2D 128 KB, D2H 128 KB, segments 1024,512,256,128,64,32, 4 of 8 workers, WQs wq0.0 wq2.0 wq4.0 wq6.0 
+    [accel_auto_config] DSA crossover H2D 128 KB, D2H 128 KB (0 = DSA faster up to 4096 KB), 4 of 8 workers (socket 0), 3.0 s
+    [accel_auto_config] QAT segment sizes by decompress GB/s: 1024 KB 19.6, 512 KB 19.4, 256 KB 19.1, 128 KB 18.4, 64 KB 16.5, 32 KB 13.8, 0.3 s
+step1 1e_dsa_off: PASS QAT only, segments 1024,512,256,128,64,32, [accel_auto_config] done in 1.3 s
+step1 1f_iaa_only: PASS IAXL_ZIP_SEGMENT_SIZE_KB=2048 without measuring, [accel_auto_config] done in 0.0 s
+step1 1g_preset: PASS preset 0, 0, 512 kept, nothing measured, [accel_auto_config] done in 0.0 s
+step1 1g_one_crossover: PASS preset H2D 0 kept, DSA measured, D2H 128 KB from the measurement (measured H2D 128 KB not used)
+step1 1g_shell_var: PASS not-exported 512 kept, QAT measured (1024,512,256,128,64,32 not used)
+step1 1h_rank3_fails: PASS setvars.sh returned 1 after 561 ms, 'ERROR: TP_SIZE=4 requires 4 GPUs, but only 3 were found among 0,1,2,99', no leftover process
+step1 1h_serve_stops: PASS './examples/kvshrink-vllm-serve.sh' exit 1 before vllm serve
+step1 1i_fork_gpu: PASS 4 forked children each saw only its own GPU (UUIDs match nvidia-smi)

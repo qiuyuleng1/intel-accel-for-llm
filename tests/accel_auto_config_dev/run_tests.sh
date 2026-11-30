@@ -62,26 +62,27 @@ stderr_line() {
     grep -a -- "$2" "$RESULT_DIR/step1/$1.stderr" | head -1
 }
 
-# Both calibrations ran on <workers> ranks: values exported, QAT ranks 32..1024 KB, DSA used each rank's own WQ.
+# Both calibrations ran: values exported, QAT ranks 32..1024 KB, DSA used the own WQ of the first <measured> of <workers> ranks (rank 0's socket).
 check_full_run() {
-    local name=$1 workers=$2 h2d d2h segments sorted_kb qat_order expected_wqs used_wqs qat_inits iaa_inits
+    local name=$1 workers=$2 measured=$3 h2d d2h segments sorted_kb qat_order expected_wqs used_wqs qat_inits iaa_inits
     h2d=$(probe_value "$name" IAXL_DSA_H2D_CROSSOVER_KB)
     d2h=$(probe_value "$name" IAXL_DSA_D2H_CROSSOVER_KB)
     segments=$(probe_value "$name" IAXL_ZIP_SEGMENT_SIZE_KB)
     sorted_kb=$(echo "$segments" | tr ',' '\n' | sort -n | tr '\n' ' ')
     qat_order=$(stderr_line "$name" "QAT segment sizes" | grep -o "[0-9]* KB [0-9.]*" | awk '{print $1}' | paste -sd,)
     expected_wqs=$(grep -a -o "KVSHRINK_DSA_DEVICES=[^ ]*" "$RESULT_DIR/step1/$name.stdout" | head -1 | cut -d= -f2 |
-        tr '|' '\n' | cut -d, -f1 | sort | tr '\n' ' ')
+        tr '|' '\n' | head -n "$measured" | cut -d, -f1 | sort | tr '\n' ' ')
     used_wqs=$(grep -a -o "dsa_init: mapped [0-9]* WQ(s) from \$IAXL_DSA_WQS (first [^)]*)" "$RESULT_DIR/step1/$name.stderr" |
         sed 's/.*(first \(.*\))/\1/' | sort | tr '\n' ' ')
     qat_inits=$(stderr_count "$name" "\[qat_zip\] init done")
     iaa_inits=$(stderr_count "$name" "\[iaa_zip\] ready")
     if [[ "$(probe_value "$name" setvars_status)" == 0 && "$h2d" =~ ^[0-9]+$ && "$d2h" =~ ^[0-9]+$ &&
         "$sorted_kb" == "32 64 128 256 512 1024 " && "$segments" == "$qat_order" && "$expected_wqs" == "$used_wqs" &&
-        "$(stderr_count "$name" "\[accel_auto_config\] DSA crossover")" == 1 && "$qat_inits" == 1 && "$iaa_inits" == 0 ]] &&
+        "$(stderr_count "$name" "\[accel_auto_config\] DSA crossover")" == 1 && "$qat_inits" == 1 && "$iaa_inits" == 0 &&
+        "$(stderr_count "$name" "$measured of $workers workers (socket 0)")" == 1 ]] &&
         ((h2d % 128 == 0 && d2h % 128 == 0)); then
         summary "step1 $name: PASS setvars $(probe_value "$name" setvars_ms) ms, $(stderr_line "$name" "done in")," \
-            "H2D $h2d KB, D2H $d2h KB, segments $segments, $workers workers, WQs $used_wqs"
+            "H2D $h2d KB, D2H $d2h KB, segments $segments, $measured of $workers workers, WQs $used_wqs"
         summary "    $(stderr_line "$name" "DSA crossover")"
         summary "    $(stderr_line "$name" "QAT segment sizes")"
         return 0
@@ -93,19 +94,19 @@ check_full_run() {
 }
 
 step1() {
-    local ok=1 run name uuid expected_uuid gpu exit_code elapsed_ms leftover
+    local ok=1 run name uuid expected_uuid gpu exit_code elapsed_ms leftover d2h
     mkdir -p "$RESULT_DIR/step1"
     require_gpus_free 0 1 2 3 || return 1
 
     probe 1a_no_in_container "${TP4_ENV[@]}" -e IAXL_DSA_GD_ENABLE=1 -e IAXL_QAT_ZIP_ENABLE=1 -e IAXL_IAA_ZIP_ENABLE=0
     if [[ "$(probe_value 1a_no_in_container setvars_status)" == 0 &&
         "$(stderr_count 1a_no_in_container "\[accel_auto_config\]")" == 0 &&
-        "$(probe_value 1a_no_in_container IAXL_DSA_H2D_CROSSOVER_KB)" == "<unset>" &&
-        "$(probe_value 1a_no_in_container IAXL_DSA_D2H_CROSSOVER_KB)" == "<unset>" &&
-        "$(probe_value 1a_no_in_container IAXL_ZIP_SEGMENT_SIZE_KB)" == "<unset>" &&
+        "$(probe_value 1a_no_in_container IAXL_DSA_H2D_CROSSOVER_KB)" == "" &&
+        "$(probe_value 1a_no_in_container IAXL_DSA_D2H_CROSSOVER_KB)" == "" &&
+        "$(probe_value 1a_no_in_container IAXL_ZIP_SEGMENT_SIZE_KB)" == "" &&
         "$(probe_value 1a_no_in_container docker_run_args_has_in_container)" == yes ]] &&
         grep -a -q "^  IAXL_ZIP_SEGMENT_SIZE_KB=unset$" "$RESULT_DIR/step1/1a_no_in_container.stdout"; then
-        summary "step1 1a_no_in_container: PASS no measurement, 3 variables unset (printed 'unset'), DOCKER_RUN_ARGS has -e IAXL_IN_CONTAINER=1"
+        summary "step1 1a_no_in_container: PASS no measurement, 3 variables exported empty (printed 'unset'), DOCKER_RUN_ARGS has -e IAXL_IN_CONTAINER=1"
     else
         summary "step1 1a_no_in_container: FAIL, see $RESULT_DIR/step1/1a_no_in_container.*"
         ok=0
@@ -114,14 +115,14 @@ step1() {
     for run in 1 2 3; do
         probe "1b_tp4_run$run" -e IAXL_IN_CONTAINER=1 "${TP4_ENV[@]}" -e IAXL_DSA_GD_ENABLE=1 -e IAXL_QAT_ZIP_ENABLE=1 \
             -e IAXL_IAA_ZIP_ENABLE=0
-        check_full_run "1b_tp4_run$run" 4 || ok=0
+        check_full_run "1b_tp4_run$run" 4 4 || ok=0
     done
 
     if require_gpus_free 4 5 6 7; then
         probe 1d_tp8 -e IAXL_IN_CONTAINER=1 -e TP_SIZE=8 -e DP_SIZE=1 -e CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 \
             -e IAXL_KV_COMPRESSION=1 -e IAXL_CPU_ZIP_ENABLE=0 -e IAXL_DSA_GD_ENABLE=1 -e IAXL_QAT_ZIP_ENABLE=1 \
             -e IAXL_IAA_ZIP_ENABLE=0
-        check_full_run 1d_tp8 8 || ok=0
+        check_full_run 1d_tp8 8 4 || ok=0
     else
         summary "step1 1d_tp8: SKIPPED, GPU 4-7 busy"
     fi
@@ -131,7 +132,7 @@ step1() {
     if [[ "$(probe_value 1e_dsa_off setvars_status)" == 0 &&
         "$(stderr_count 1e_dsa_off "\[accel_auto_config\] DSA")" == 0 &&
         "$(stderr_count 1e_dsa_off "\[accel_auto_config\] QAT segment sizes")" == 1 &&
-        "$(probe_value 1e_dsa_off IAXL_DSA_H2D_CROSSOVER_KB)" == "<unset>" &&
+        "$(probe_value 1e_dsa_off IAXL_DSA_H2D_CROSSOVER_KB)" == "" &&
         "$(probe_value 1e_dsa_off IAXL_ZIP_SEGMENT_SIZE_KB)" =~ ^[0-9,]+$ ]]; then
         summary "step1 1e_dsa_off: PASS QAT only, segments $(probe_value 1e_dsa_off IAXL_ZIP_SEGMENT_SIZE_KB)," \
             "$(stderr_line 1e_dsa_off "done in")"
@@ -165,15 +166,42 @@ step1() {
         ok=0
     fi
 
+    probe 1g_one_crossover -e IAXL_IN_CONTAINER=1 "${TP4_ENV[@]}" -e IAXL_DSA_GD_ENABLE=1 -e IAXL_QAT_ZIP_ENABLE=1 \
+        -e IAXL_IAA_ZIP_ENABLE=0 -e IAXL_DSA_H2D_CROSSOVER_KB=0
+    d2h=$(probe_value 1g_one_crossover IAXL_DSA_D2H_CROSSOVER_KB)
+    if [[ "$(probe_value 1g_one_crossover setvars_status)" == 0 &&
+        "$(stderr_count 1g_one_crossover "\[accel_auto_config\] DSA crossover")" == 1 &&
+        "$(probe_value 1g_one_crossover IAXL_DSA_H2D_CROSSOVER_KB)" == 0 && "$d2h" =~ ^[0-9]+$ &&
+        "$d2h" == "$(probe_value 1g_one_crossover IAXL_DSA_D2H_CROSSOVER_KB_AUTO_DETECT)" ]]; then
+        summary "step1 1g_one_crossover: PASS preset H2D 0 kept, DSA measured, D2H $d2h KB from the measurement" \
+            "(measured H2D $(probe_value 1g_one_crossover IAXL_DSA_H2D_CROSSOVER_KB_AUTO_DETECT) KB not used)"
+    else
+        summary "step1 1g_one_crossover: FAIL, see $RESULT_DIR/step1/1g_one_crossover.*"
+        ok=0
+    fi
+
+    probe 1g_shell_var -e IAXL_IN_CONTAINER=1 "${TP4_ENV[@]}" -e IAXL_DSA_GD_ENABLE=0 -e IAXL_QAT_ZIP_ENABLE=1 \
+        -e IAXL_IAA_ZIP_ENABLE=0 -e PROBE_SHELL_SEGMENT_KB=512
+    if [[ "$(probe_value 1g_shell_var setvars_status)" == 0 &&
+        "$(stderr_count 1g_shell_var "\[accel_auto_config\] QAT segment sizes")" == 1 &&
+        "$(probe_value 1g_shell_var IAXL_ZIP_SEGMENT_SIZE_KB)" == 512 &&
+        "$(probe_value 1g_shell_var IAXL_ZIP_SEGMENT_SIZE_KB_AUTO_DETECT)" =~ ^[0-9,]+$ ]]; then
+        summary "step1 1g_shell_var: PASS not-exported 512 kept, QAT measured" \
+            "($(probe_value 1g_shell_var IAXL_ZIP_SEGMENT_SIZE_KB_AUTO_DETECT) not used)"
+    else
+        summary "step1 1g_shell_var: FAIL, see $RESULT_DIR/step1/1g_shell_var.*"
+        ok=0
+    fi
+
     probe 1h_rank3_fails -e IAXL_IN_CONTAINER=1 -e TP_SIZE=4 -e DP_SIZE=1 -e CUDA_VISIBLE_DEVICES=0,1,2,99 \
         -e IAXL_KV_COMPRESSION=1 -e IAXL_CPU_ZIP_ENABLE=0 -e IAXL_DSA_GD_ENABLE=1 -e IAXL_QAT_ZIP_ENABLE=1 -e IAXL_IAA_ZIP_ENABLE=0
     read -r _ exit_code _ elapsed_ms <"$RESULT_DIR/step1/1h_rank3_fails.result"
     leftover=$(pgrep -f "tools/accel_auto_config.py" | tr '\n' ' ')
     if [[ "$(probe_value 1h_rank3_fails setvars_status)" == 1 && -z "$leftover" ]] &&
-        grep -a -q "^\[accel_auto_config\] failed: dsa_rank3 exited with code" "$RESULT_DIR/step1/1h_rank3_fails.stderr" &&
+        grep -a -q "^ERROR: TP_SIZE=4 requires 4 GPUs, but only 3 were found among 0,1,2,99$" "$RESULT_DIR/step1/1h_rank3_fails.stderr" &&
         ((elapsed_ms < 60000)); then
         summary "step1 1h_rank3_fails: PASS setvars.sh returned 1 after ${elapsed_ms} ms," \
-            "'$(stderr_line 1h_rank3_fails "failed:")', no leftover process"
+            "'$(stderr_line 1h_rank3_fails "ERROR:")', no leftover process"
     else
         summary "step1 1h_rank3_fails: FAIL status '$(probe_value 1h_rank3_fails setvars_status)', ${elapsed_ms} ms," \
             "leftover '$leftover', see $RESULT_DIR/step1/1h_rank3_fails.*"
