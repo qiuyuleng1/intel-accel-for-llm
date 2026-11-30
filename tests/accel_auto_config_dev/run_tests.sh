@@ -181,11 +181,11 @@ step1() {
     fi
     in_container -e IAXL_IN_CONTAINER=1 -e TP_SIZE=4 -e DP_SIZE=1 -e CUDA_VISIBLE_DEVICES=0,1,2,99 -e MODEL="$MODEL" \
         -e PORT="$PORT" -e IAXL_KV_COMPRESSION=1 -e IAXL_CPU_ZIP_ENABLE=0 -e IAXL_DSA_GD_ENABLE=1 -e IAXL_QAT_ZIP_ENABLE=1 \
-        -e IAXL_IAA_ZIP_ENABLE=0 "$CONTAINER" timeout 300 bash examples/kvshrink-vllm-serve.sh \
+        -e IAXL_IAA_ZIP_ENABLE=0 "$CONTAINER" timeout 300 ./examples/kvshrink-vllm-serve.sh \
         >"$RESULT_DIR/step1/1h_serve.log" 2>&1
     exit_code=$?
     if ((exit_code != 0)) && ! grep -a -q "vLLM API server\|api_server" "$RESULT_DIR/step1/1h_serve.log"; then
-        summary "step1 1h_serve_stops: PASS 'bash examples/kvshrink-vllm-serve.sh' exit $exit_code before vllm serve"
+        summary "step1 1h_serve_stops: PASS './examples/kvshrink-vllm-serve.sh' exit $exit_code before vllm serve"
     else
         summary "step1 1h_serve_stops: FAIL exit $exit_code, see $RESULT_DIR/step1/1h_serve.log"
         ok=0
@@ -305,7 +305,7 @@ serve_case() {
     docker exec -w "$REPO_DIR" -e IAXL_IN_CONTAINER=1 -e MODEL="$MODEL" -e TP_SIZE=4 -e DP_SIZE=1 \
         -e CUDA_VISIBLE_DEVICES="$SERVE_GPUS" -e PORT="$PORT" -e IAXL_DDR_POOL_SIZE_GB=16 -e IAXL_KV_COMPRESSION=1 \
         -e IAXL_DSA_GD_ENABLE=1 "$@" "$CONTAINER" \
-        bash -c "echo \$\$ > $run_dir/serve.pid; exec bash examples/kvshrink-vllm-serve.sh" >"$run_dir/serve.log" 2>&1 &
+        bash -c "echo \$\$ > $run_dir/serve.pid; exec ./examples/kvshrink-vllm-serve.sh" >"$run_dir/serve.log" 2>&1 &
     SERVE_EXEC_PID=$!
     SERVE_RUN_DIR=$run_dir
     while ! curl -sf -o /dev/null "http://127.0.0.1:$PORT/health"; do

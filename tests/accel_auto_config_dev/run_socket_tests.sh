@@ -239,7 +239,7 @@ serve_case() {
     log "starting serve $name on GPU $gpus, log $run_dir/serve.log"
     docker exec -w "$REPO_DIR" -e IAXL_IN_CONTAINER=1 -e MODEL="$MODEL" -e TP_SIZE=4 "${BASE_ENV[@]}" \
         -e CUDA_VISIBLE_DEVICES="$gpus" -e PORT="$PORT" -e IAXL_DDR_POOL_SIZE_GB=16 "$CONTAINER" \
-        bash -c "echo \$\$ > $run_dir/serve.pid; exec bash examples/kvshrink-vllm-serve.sh" >"$run_dir/serve.log" 2>&1 &
+        bash -c "echo \$\$ > $run_dir/serve.pid; exec ./examples/kvshrink-vllm-serve.sh" >"$run_dir/serve.log" 2>&1 &
     SERVE_EXEC_PID=$!
     SERVE_RUN_DIR=$run_dir
     while ! curl -sf -o /dev/null "http://127.0.0.1:$PORT/health"; do
