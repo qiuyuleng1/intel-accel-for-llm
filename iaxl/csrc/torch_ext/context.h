@@ -94,6 +94,14 @@ class Context {
                         int priority = TaskQueue::PRIORITY_HIGH, uint64_t bundle_id = 0,
                         int64_t sort_key = -1);
 
+    static void unzip_from_mem_batch(
+        const std::vector<Context *> &contexts, kv_pool::Mem &mem, const std::string &label,
+        const std::vector<std::string> &tensor_keys, std::vector<std::string> chunk_labels,
+        std::vector<int64_t> chunk_indices,
+        std::vector<std::vector<int64_t>> cpu_block_indices_per_layer,
+        const std::vector<int> &priorities, uint64_t bundle_id,
+        const std::vector<int64_t> &sort_keys);
+
     void zip_wait();
     bool zip_is_complete();
     void unzip_wait();

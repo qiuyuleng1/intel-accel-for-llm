@@ -320,11 +320,22 @@ class Mem {
     std::vector<std::pair<const char *, size_t>> get(const std::vector<std::string> &keys,
                                                      bool allow_using_omp = false);
 
+    struct LookupCache;
+
+    static std::shared_ptr<LookupCache> create_lookup_cache(std::string label,
+                                                            std::vector<std::string> chunk_ids);
+    static const std::string &lookup_cache_label(const LookupCache &lookup_cache);
+    static const std::vector<std::string> &lookup_cache_chunk_ids(const LookupCache &lookup_cache);
+
     // Looks up label:chunk_id:tensor_key for every chunk_id without building full labels.
     std::vector<std::pair<const char *, size_t>> get(const std::string &label,
                                                      const std::string &tensor_key,
                                                      const std::vector<std::string> &chunk_ids,
                                                      bool allow_using_omp = false);
+
+    std::vector<std::pair<const char *, size_t>> get_cached(LookupCache &lookup_cache,
+                                                            const std::string &tensor_key,
+                                                            bool allow_using_omp = false);
 
     std::vector<std::pair<const char *, size_t>> get_unlocked(const std::vector<std::string> &keys,
                                                               bool allow_using_omp = false);

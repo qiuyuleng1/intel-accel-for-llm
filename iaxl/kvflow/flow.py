@@ -346,8 +346,41 @@ class KVFlow:
             if sort_keys is not None and tensor_key not in sort_keys:
                 raise ValueError(f"sort_keys is missing tensor key {tensor_key}")
 
-        results = {}
+        results: Dict[str, Task] = {}
         num_chunks = len(chunk_indices)
+
+        batch_contexts: List[Context] = []
+        batch_tensor_keys: List[str] = []
+        batch_allocations: List[StagingAlloc] = []
+        batch_priorities: List[int] = []
+        batch_sort_keys: List[int] = []
+        batch_tasks: List[Task] = []
+
+        def flush_batch() -> None:
+            if not batch_contexts:
+                return
+            cpu_blocks_arg = None if self._in_place else batch_allocations
+            _iqt.unzip_from_mem_batch(
+                batch_contexts,
+                self.mem,
+                label,
+                batch_tensor_keys,
+                chunk_labels,
+                chunk_indices,
+                cpu_blocks_arg,
+                batch_priorities,
+                bundle_id,
+                batch_sort_keys,
+            )
+            if not self._in_place:
+                for task_item in batch_tasks:
+                    self._pending_gets[id(task_item)] = task_item
+            batch_contexts.clear()
+            batch_tensor_keys.clear()
+            batch_allocations.clear()
+            batch_priorities.clear()
+            batch_sort_keys.clear()
+            batch_tasks.clear()
 
         first_tensor = True
         for tensor_key in tensor_keys:
@@ -358,32 +391,33 @@ class KVFlow:
                 if stream_sync_on_get and self.device_type is not None:
                     ctx.xfer_wait_cur_stream()
                 first_tensor = False
-            allocation = None if self._in_place else self._allocate(num_chunks, tensor_key)
-            blocks = chunk_indices if self._in_place else allocation.indices
+            allocation: Optional[StagingAlloc] = None
+            if not self._in_place:
+                page_bytes = _iqt.get_kv_pool(tensor_key).page_bytes
+                allocation = self.chunk_pool.allocate(num_chunks, page_bytes)
+                if allocation is None:
+                    flush_batch()
+                    allocation = self._allocate(num_chunks, tensor_key)
             priority = 0 if priorities is None else priorities[tensor_key]
             sort_key = -1 if sort_keys is None else sort_keys[tensor_key]
-            ctx.unzip_from_mem(
-                self.mem,
-                label,
-                tensor_key,
-                chunk_labels,
-                chunk_indices,
-                blocks,
-                priority=priority,
-                bundle_id=bundle_id,
-                sort_key=sort_key,
-            )
 
-            results[tensor_key] = task = Task(
+            task = Task(
                 ctx=ctx,
-                allocation=None if self._in_place else allocation,
+                allocation=allocation,
                 label=label,
                 tensor_key=tensor_key,
                 chunk_labels=chunk_labels,
             )
-            if not self._in_place:
-                self._pending_gets[id(task)] = task
+            results[tensor_key] = task
+            batch_contexts.append(ctx)
+            batch_tensor_keys.append(tensor_key)
+            if allocation is not None:
+                batch_allocations.append(allocation)
+            batch_priorities.append(priority)
+            batch_sort_keys.append(sort_key)
+            batch_tasks.append(task)
 
+        flush_batch()
         return results
 
     def set_bundles_priority(self, bundle_ids: List[int], priority: int) -> int:
