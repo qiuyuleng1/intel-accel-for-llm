@@ -1,0 +1,415 @@
+#!/usr/bin/env bash
+set -uo pipefail
+export no_proxy=localhost,127.0.0.1 NO_PROXY=localhost,127.0.0.1
+
+REPO_DIR="/home/qiuyu/iaxl_kvstore_hotpot_verify"
+DEV_DIR="$REPO_DIR/tests/e2e_opt12_dev"
+CONTAINER_NAME="${CONTAINER_NAME:-iaxl-verify-qiuyu}"
+MODEL_PATH="${MODEL_PATH:-/media/hf_models/Qwen/Qwen3-32B}"
+GPUS="${GPUS:-4,5,6,7}"
+TP_SIZE="${TP_SIZE:-4}"
+QAT_DEVICES="${QAT_DEVICES:-4|5|6|7}"
+PORT="${PORT:-8330}"
+CONTROLLER_PORT="${CONTROLLER_PORT:-19730}"
+WORKER_BASE_PORT="${WORKER_BASE_PORT:-19830}"
+HOST_UID=$(id -u)
+HOST_GID=$(id -g)
+
+TS=$(date +%Y%m%d_%H%M%S)
+RESULTS_DIR="$DEV_DIR/results/verify_l20_${TS}"
+mkdir -p "$RESULTS_DIR"
+ln -sfn "$RESULTS_DIR" "$DEV_DIR/results/latest_verify"
+exec > >(tee -a "$RESULTS_DIR/verify.log") 2>&1
+
+log() {
+    echo "[$(date +'%F %T')] $*"
+}
+
+gpu_max_mem_mib() {
+    nvidia-smi -i "$GPUS" --query-gpu=memory.used --format=csv,noheader,nounits | sort -n | tail -1
+}
+
+find_our_serve_pid() {
+    ps -eo pid,args | awk -v port="--port $PORT" \
+        '$2 ~ /python/ && $3 ~ /\/vllm$/ && $4 == "serve" && index($0, port) {print $1}'
+}
+
+stop_serve() {
+    local serve_pid container_id
+    serve_pid=$(find_our_serve_pid)
+    if [[ -n "$serve_pid" ]]; then
+        log "Stopping vLLM on port $PORT (host pid $serve_pid)"
+        docker exec "$CONTAINER_NAME" bash -lc "pkill -TERM -f 'vllm serve .*--port $PORT' || true"
+        for _ in $(seq 1 60); do
+            [[ -z "$(find_our_serve_pid)" ]] && break
+            sleep 2
+        done
+        if [[ -n "$(find_our_serve_pid)" ]]; then
+            docker exec "$CONTAINER_NAME" bash -lc "pkill -KILL -f 'vllm serve .*--port $PORT' || true"
+        fi
+    fi
+    for _ in $(seq 1 30); do
+        (( $(gpu_max_mem_mib) < 1000 )) && break
+        sleep 2
+    done
+    container_id=$(docker inspect --format '{{.Id}}' "$CONTAINER_NAME")
+    if (( $(gpu_max_mem_mib) >= 1000 )); then
+        for pid in $(nvidia-smi -i "$GPUS" --query-compute-apps=pid --format=csv,noheader); do
+            if grep -q "$container_id" "/proc/$pid/cgroup" 2>/dev/null; then
+                log "Killing leftover GPU process $pid inside $CONTAINER_NAME"
+                docker exec "$CONTAINER_NAME" kill -9 "$pid" 2>/dev/null || true
+            fi
+        done
+        sleep 3
+    fi
+    docker exec "$CONTAINER_NAME" bash -lc "chown -R ${HOST_UID}:${HOST_GID} '$RESULTS_DIR'" 2>/dev/null || true
+    log "GPU $GPUS max memory used: $(gpu_max_mem_mib) MiB"
+}
+
+cleanup() {
+    stop_serve
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+log "=== 0. Pre-flight GPU 4-7 check ==="
+nvidia-smi -i "$GPUS" --query-gpu=index,name,memory.used,utilization.gpu --format=csv,noheader
+if (( $(gpu_max_mem_mib) >= 1000 )); then
+    log "ERROR: GPUs $GPUS are occupied ($(gpu_max_mem_mib) MiB); aborting"
+    exit 1
+fi
+
+log "=== 1. C++ unit tests (kv_pool_test.cpp) ==="
+docker exec -w "$REPO_DIR" "$CONTAINER_NAME" bash -lc '
+set -euo pipefail
+COMMON_SRCS=$(echo iaxl/csrc/common/*.c iaxl/csrc/common/*.cpp)
+g++ -std=c++20 -O2 -fopenmp -Iiaxl/csrc/include \
+    iaxl/csrc/test/kv_pool_test.cpp \
+    iaxl/csrc/kv_pool/mem.cpp \
+    iaxl/csrc/kv_pool/storage.cpp \
+    iaxl/csrc/kv_pool/record.cpp \
+    $COMMON_SRCS \
+    -lsqlite3 -lpthread -o tests/e2e_opt12_dev/kv_pool_test_bin
+./tests/e2e_opt12_dev/kv_pool_test_bin tests/e2e_opt12_dev/tmp_kv_dir tests/e2e_opt12_dev/tmp_kv.db
+rm -f tests/e2e_opt12_dev/kv_pool_test_bin
+' || exit 1
+
+log "=== 2. Python upstream tests/iaxl_unittest.py (QAT device 4) ==="
+docker exec -w "$REPO_DIR" "$CONTAINER_NAME" bash -lc '
+set -euo pipefail
+CUDA_VISIBLE_DEVICES=4 IAXL_QAT_DEVICES=4 python3 tests/iaxl_unittest.py -v
+' || exit 1
+
+log "=== 3. Python Record cross-process WAL + has_and_touch + evict test ==="
+docker exec -w "$REPO_DIR" "$CONTAINER_NAME" bash -lc '
+set -euo pipefail
+CUDA_VISIBLE_DEVICES=4 IAXL_QAT_DEVICES=4 python3 tests/e2e_opt12_dev/test_step2_record.py
+' || exit 1
+
+log "=== 4. Python+C++ unit tests test_opt12_unit.py on GPU 4 (QAT+IAA+DSA) ==="
+docker exec -w "$REPO_DIR" "$CONTAINER_NAME" bash -lc '
+set -euo pipefail
+CUDA_VISIBLE_DEVICES=4 \
+IAXL_KV_COMPRESSION=1 IAXL_QAT_ZIP_ENABLE=1 IAXL_IAA_ZIP_ENABLE=1 IAXL_CPU_ZIP_ENABLE=0 \
+IAXL_QAT_DEVICES=4 IAXL_QAT_INSTANCE_NUM=4 IAXL_QAT_ZIP_INSTANCES_PER_DEVICE=4 \
+IAXL_IAA_DEVICES=auto IAXL_IAA_INSTANCE_NUM=4 IAXL_DSA_GD_ENABLE=1 IAXL_DSA_DEVICES=wq8.0 \
+IAXL_ZIP_SRC_CAP=4194304 IAXL_ZIP_DST_CAP=4194304 IAXL_STAGING_POOL_SIZE_GB=1 \
+python3 tests/e2e_opt12_dev/test_opt12_unit.py -v
+' || exit 1
+
+log "=== 5. Python+C++ unit tests test_opt12_unit.py on GPU 4 (nozip+DSA) ==="
+docker exec -w "$REPO_DIR" "$CONTAINER_NAME" bash -lc '
+set -euo pipefail
+CUDA_VISIBLE_DEVICES=4 \
+IAXL_KV_COMPRESSION=0 IAXL_QAT_ZIP_ENABLE=0 IAXL_IAA_ZIP_ENABLE=0 IAXL_CPU_ZIP_ENABLE=0 \
+IAXL_DSA_GD_ENABLE=1 IAXL_DSA_DEVICES=wq8.0 IAXL_STAGING_POOL_SIZE_GB=1 \
+python3 tests/e2e_opt12_dev/test_opt12_unit.py -v
+' || exit 1
+
+log "=== 6. Connector + Scheduler integration unit test on GPU 4 ==="
+docker exec -w "$REPO_DIR" "$CONTAINER_NAME" bash -lc '
+set -euo pipefail
+CUDA_VISIBLE_DEVICES=4 \
+IAXL_KV_COMPRESSION=1 IAXL_QAT_ZIP_ENABLE=1 IAXL_IAA_ZIP_ENABLE=1 IAXL_CPU_ZIP_ENABLE=0 \
+IAXL_QAT_DEVICES=4 IAXL_QAT_INSTANCE_NUM=4 IAXL_QAT_ZIP_INSTANCES_PER_DEVICE=4 \
+IAXL_IAA_DEVICES=auto IAXL_IAA_INSTANCE_NUM=4 IAXL_DSA_GD_ENABLE=1 IAXL_DSA_DEVICES=wq8.0 \
+IAXL_ZIP_SRC_CAP=4194304 IAXL_ZIP_DST_CAP=4194304 \
+IAXL_DDR_POOL_SIZE_GB=1 IAXL_STAGING_POOL_SIZE_GB=1 \
+python3 - << "PY"
+import hashlib, os, shutil, tempfile, torch
+from iaxl import KVStore
+from kvshrink.kvshrink_connector import KVShrinkConnector, KVShrinkConnectorMetadata, RequestMetadata
+
+tmpdir = tempfile.mkdtemp(prefix="iaxl_conn_ut_")
+os.environ["IAXL_CACHE_DIR"] = tmpdir
+try:
+    num_layers, num_blocks = 8, 64
+    kv_caches = {}
+    expected = {}
+    gen = torch.Generator(device="cuda:0")
+    gen.manual_seed(2026)
+    for i in range(num_layers):
+        t = torch.randn((num_blocks, 2, 16, 128), dtype=torch.bfloat16, device="cuda:0", generator=gen)
+        kv_caches[str(i)] = t
+        expected[str(i)] = t.clone()
+    torch.cuda.synchronize()
+
+    worker = KVStore(model_name="conn_ut", kv_caches=kv_caches, rank=0, tp_size=1)
+    sched = KVStore(model_name="conn_ut", layer_names=[str(i) for i in range(num_layers)], rank=0, tp_size=1)
+    try:
+        conn = object.__new__(KVShrinkConnector)
+        conn.kvstore = worker
+        conn.has_mamba = False
+        conn._current_put_tasks = {}
+        conn._save_cache_meta = None
+        conn._save_group_cache = {}
+        conn._layer_key = {}
+        conn.layer_group = {}
+        vllm_layers = []
+        for i in range(num_layers):
+            ln = f"model.layers.{i}.self_attn.attn"
+            vllm_layers.append(ln)
+            conn._layer_key[ln] = str(i)
+            conn.layer_group[ln] = 0
+
+        hashes = []
+        for j in range(16):
+            hashes.append(hashlib.sha256(f"conn:{j}".encode()).hexdigest())
+        raw_ids = [0, 1, 2, 0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        reqs_to_save = RequestMetadata()
+        reqs_to_save.add_request("req1", (raw_ids,), hashes)
+        meta = KVShrinkConnectorMetadata(
+            reqs_to_load=RequestMetadata(),
+            reqs_to_save=reqs_to_save,
+            scheduled_req_ids={"req1"},
+        )
+        conn._connector_metadata = meta
+
+        for ln in vllm_layers:
+            conn.save_kv_layer(ln, kv_caches[conn._layer_key[ln]], None)
+        assert len(conn._save_group_cache) == 1
+        conn.wait_for_save()
+        assert len(conn._save_group_cache) == 0 and conn._save_cache_meta is None
+
+        for task_dict in conn._current_put_tasks["req1"]:
+            worker.put_wait(task_dict)
+
+        query_hashes = [hashes[1], hashes[2], hashes[0], hashes[4]]
+        assert sched.has(query_hashes, truncate=True) == [True, True, False, False]
+        assert sched.has(query_hashes, truncate=False) == [True, True, False, True]
+
+        saved_ids = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        saved_hashes = []
+        for idx, bid in enumerate(raw_ids):
+            if bid != 0:
+                saved_hashes.append(hashes[idx])
+        dst_ids = list(range(32, 32 + len(saved_ids)))
+        for i in range(num_layers):
+            kv_caches[str(i)][32:64].zero_()
+        torch.cuda.synchronize()
+        gt = worker.get(dst_ids, saved_hashes)
+        worker.get_wait(gt)
+        torch.cuda.synchronize()
+        for i in range(num_layers):
+            assert torch.equal(expected[str(i)][saved_ids], kv_caches[str(i)][dst_ids]), f"mismatch layer {i}"
+        print("[Connector+Scheduler UT] PASSED!")
+    finally:
+        sched.stop()
+        worker.stop()
+finally:
+    shutil.rmtree(tmpdir, ignore_errors=True)
+PY
+' || exit 1
+
+log "=== 7. E2E two identical >2k-token requests on Qwen3-32B (TP=4, GPUs 4-7) ==="
+SERVE_LOG="$RESULTS_DIR/e2e_serve.log"
+CACHE_DIR="$RESULTS_DIR/kvcache"
+mkdir -p "$CACHE_DIR"
+: > "$SERVE_LOG"
+
+docker exec -w "$REPO_DIR" -d "$CONTAINER_NAME" bash -lc "
+exec > '$SERVE_LOG' 2>&1
+export MODEL='$MODEL_PATH'
+export TP_SIZE='$TP_SIZE'
+export DP_SIZE=1
+export CUDA_VISIBLE_DEVICES='$GPUS'
+export PORT='$PORT'
+export MAX_MODEL_LEN=16384
+export BLOCK_SIZE=16
+export IAXL_API_CONTROLLER_PORT='$CONTROLLER_PORT'
+export IAXL_API_WORKER_BASE_PORT='$WORKER_BASE_PORT'
+export IAXL_CACHE_DIR='$CACHE_DIR'
+export IAXL_KV_COMPRESSION=1
+export IAXL_QAT_ZIP_ENABLE=1
+export IAXL_IAA_ZIP_ENABLE=1
+export IAXL_CPU_ZIP_ENABLE=0
+export IAXL_DSA_GD_ENABLE=1
+export IAXL_KVSTORE_SKIP_COMPRESSION_LAYERS=1
+export IAXL_DDR_POOL_TOTAL_SIZE_GB=64
+export IAXL_STAGING_POOL_SIZE_GB=8
+export KVSHRINK_QAT_DEVICES='$QAT_DEVICES'
+exec bash examples/kvshrink-vllm-serve.sh
+"
+
+SERVE_PID=""
+for _ in $(seq 1 60); do
+    SERVE_PID=$(find_our_serve_pid)
+    [[ -n "$SERVE_PID" ]] && break
+    sleep 1
+done
+if [[ -z "$SERVE_PID" ]]; then
+    log "ERROR: vllm serve did not appear; tail of $SERVE_LOG:"
+    tr '\r' '\n' < "$SERVE_LOG" | tail -n 40
+    exit 1
+fi
+
+WAITED=0
+READY=0
+while (( WAITED < 900 )); do
+    if curl -sf "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then
+        READY=1
+        log "vLLM ready after ${WAITED}s (host pid $SERVE_PID)"
+        break
+    fi
+    if [[ -z "$(find_our_serve_pid)" ]]; then
+        log "ERROR: vLLM exited during startup after ${WAITED}s; tail of $SERVE_LOG:"
+        tr '\r' '\n' < "$SERVE_LOG" | tail -n 40
+        exit 1
+    fi
+    sleep 5
+    WAITED=$((WAITED + 5))
+done
+if (( ! READY )); then
+    log "ERROR: vLLM not ready within 900s"
+    exit 1
+fi
+
+log "Sending two identical >2k-token requests consecutively..."
+python3 - "$PORT" "$MODEL_PATH" "$SERVE_LOG" "$RESULTS_DIR/e2e_two_requests.json" << 'PY'
+import json, os, re, sys, time, urllib.request
+
+port = int(sys.argv[1])
+model = sys.argv[2]
+serve_log = sys.argv[3]
+out_path = sys.argv[4]
+
+paragraphs = []
+for idx in range(180):
+    paragraphs.append(
+        f"Record {idx:03d}: The Intel Xeon 6767P server runs Qwen3-32B with "
+        f"KVShrink DDR cache verification paragraph number {idx:03d}."
+    )
+paragraphs.append(
+    "Key fact: The project codename for this KV cache verification is NEON-DRAGON-7421."
+)
+paragraphs.append(
+    "Question: What is the exact project codename mentioned in the Key fact above? "
+    "Reply concisely with the codename."
+)
+prompt = "\n".join(paragraphs)
+
+request_body = {
+    "model": model,
+    "messages": [{"role": "user", "content": prompt}],
+    "temperature": 0.0,
+    "seed": 42,
+    "max_tokens": 64,
+    "chat_template_kwargs": {"enable_thinking": False},
+}
+
+def send_once():
+    payload = json.dumps(request_body).encode("utf-8")
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}/v1/chat/completions",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+    )
+    t0 = time.perf_counter()
+    with urllib.request.urlopen(req, timeout=180) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    elapsed_ms = (time.perf_counter() - t0) * 1e3
+    return data, elapsed_ms
+
+def read_connector_lines(path, offset):
+    with open(path, "rb") as fp:
+        fp.seek(offset)
+        chunk = fp.read().decode("utf-8", errors="replace").replace("\r", "\n")
+    lines = []
+    matched = []
+    for line in chunk.splitlines():
+        if "get_num_new_matched_tokens" in line:
+            lines.append(line)
+            m = re.search(r"externally-cached tokens:\s*(\d+)", line)
+            if m:
+                matched.append(int(m.group(1)))
+    return lines, matched
+
+def has_garble(text):
+    if "\ufffd" in text:
+        return True
+    for ch in text:
+        if ord(ch) < 32 and ch not in ("\n", "\r", "\t"):
+            return True
+    return False
+
+off0 = os.path.getsize(serve_log)
+cold_data, cold_ms = send_once()
+time.sleep(1)
+cold_lines, cold_matched = read_connector_lines(serve_log, off0)
+
+off1 = os.path.getsize(serve_log)
+hit_data, hit_ms = send_once()
+time.sleep(1)
+hit_lines, hit_matched = read_connector_lines(serve_log, off1)
+
+cold_text = cold_data["choices"][0]["message"]["content"]
+hit_text = hit_data["choices"][0]["message"]["content"]
+prompt_tokens = cold_data["usage"]["prompt_tokens"]
+hit_prompt_tokens = hit_data["usage"]["prompt_tokens"]
+
+report = {
+    "prompt_chars": len(prompt),
+    "prompt_tokens_req1": prompt_tokens,
+    "prompt_tokens_req2": hit_prompt_tokens,
+    "req1_elapsed_ms": round(cold_ms, 2),
+    "req2_elapsed_ms": round(hit_ms, 2),
+    "req1_matched_tokens": cold_matched,
+    "req2_matched_tokens": hit_matched,
+    "req1_connector_lines": cold_lines,
+    "req2_connector_lines": hit_lines,
+    "req1_response": cold_text,
+    "req2_response": hit_text,
+    "req1_has_garble": has_garble(cold_text),
+    "req2_has_garble": has_garble(hit_text),
+    "req1_has_answer": "NEON-DRAGON-7421" in cold_text,
+    "req2_has_answer": "NEON-DRAGON-7421" in hit_text,
+    "byte_identical": cold_text == hit_text,
+    "passed": (
+        prompt_tokens >= 2000
+        and cold_matched == [0]
+        and len(hit_matched) > 0
+        and hit_matched[-1] >= 2000
+        and ("NEON-DRAGON-7421" in cold_text)
+        and ("NEON-DRAGON-7421" in hit_text)
+        and (not has_garble(cold_text))
+        and (not has_garble(hit_text))
+    ),
+}
+with open(out_path, "w", encoding="utf-8") as fp:
+    json.dump(report, fp, indent=2, ensure_ascii=False)
+
+print(json.dumps(report, indent=2, ensure_ascii=False))
+if not report["passed"]:
+    raise SystemExit("E2E two-request verification FAILED")
+PY
+E2E_RC=$?
+
+stop_serve
+
+if (( E2E_RC != 0 )); then
+    log "=== VERIFY_L20_DONE exit=$E2E_RC results_dir=$RESULTS_DIR ==="
+    exit "$E2E_RC"
+fi
+
+log "=== VERIFY_L20_DONE exit=0 results_dir=$RESULTS_DIR ==="
+exit 0
