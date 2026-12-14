@@ -5,6 +5,8 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+#include <limits>
+
 #include "context.h"
 #include "env.h"
 #include "kv_pool.h"
@@ -41,45 +43,29 @@ std::vector<std::string> extract_string_list(py::handle obj) {
     return out;
 }
 
-std::vector<int64_t> extract_int64_list(py::handle obj) {
+template <typename T>
+std::vector<T> extract_integer_list(py::handle obj) {
     PyObject *seq = PySequence_Fast(obj.ptr(), "expected a sequence of integers");
     if (!seq)
         throw py::error_already_set();
     PyObjectGuard guard{seq};
     const Py_ssize_t n = PySequence_Fast_GET_SIZE(seq);
     PyObject **items = PySequence_Fast_ITEMS(seq);
-    std::vector<int64_t> out;
+    std::vector<T> out;
     out.reserve(static_cast<size_t>(n));
     for (Py_ssize_t i = 0; i < n; ++i) {
         if (PyLong_Check(items[i])) {
             const long long v = PyLong_AsLongLong(items[i]);
             if (v == -1 && PyErr_Occurred())
                 throw py::error_already_set();
-            out.push_back(static_cast<int64_t>(v));
-        } else {
-            out.push_back(py::handle(items[i]).cast<int64_t>());
-        }
-    }
-    return out;
-}
-
-std::vector<int> extract_int_list(py::handle obj) {
-    PyObject *seq = PySequence_Fast(obj.ptr(), "expected a sequence of integers");
-    if (!seq)
-        throw py::error_already_set();
-    PyObjectGuard guard{seq};
-    const Py_ssize_t n = PySequence_Fast_GET_SIZE(seq);
-    PyObject **items = PySequence_Fast_ITEMS(seq);
-    std::vector<int> out;
-    out.reserve(static_cast<size_t>(n));
-    for (Py_ssize_t i = 0; i < n; ++i) {
-        if (PyLong_Check(items[i])) {
-            const long v = PyLong_AsLong(items[i]);
-            if (v == -1 && PyErr_Occurred())
+            if (v < static_cast<long long>(std::numeric_limits<T>::min()) ||
+                v > static_cast<long long>(std::numeric_limits<T>::max())) {
+                PyErr_SetString(PyExc_OverflowError, "integer value out of range");
                 throw py::error_already_set();
-            out.push_back(static_cast<int>(v));
+            }
+            out.push_back(static_cast<T>(v));
         } else {
-            out.push_back(py::handle(items[i]).cast<int>());
+            out.push_back(py::handle(items[i]).cast<T>());
         }
     }
     return out;
@@ -115,7 +101,7 @@ std::vector<std::vector<int64_t>> extract_nested_int64_list(py::handle obj) {
         if (py::isinstance<kv_pool::StagingAlloc>(item)) {
             out.push_back(item.cast<const kv_pool::StagingAlloc *>()->indices);
         } else {
-            out.push_back(extract_int64_list(item));
+            out.push_back(extract_integer_list<int64_t>(item));
         }
     }
     return out;
@@ -314,7 +300,7 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         [](const kv_pool::Mem &mem, const std::string &label, py::object chunk_labels_obj,
            py::object chunk_indices_obj) {
             std::vector<std::string> chunk_labels = extract_string_list(chunk_labels_obj);
-            std::vector<int64_t> chunk_indices = extract_int64_list(chunk_indices_obj);
+            std::vector<int64_t> chunk_indices = extract_integer_list<int64_t>(chunk_indices_obj);
 
             py::gil_scoped_release release;
             return Context::prepare_chunk_batch(mem, label, std::move(chunk_labels),
@@ -344,7 +330,7 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         py::arg("cpu_block_indices_list"), py::arg("compress_flags"));
 
     m.def(
-        "unzip_from_mem_batch_prepared",
+        "unzip_from_mem_batch",
         [](py::object contexts_obj, kv_pool::Mem &mem, const Context::ChunkBatch &batch,
            py::object tensor_keys_obj, py::object cpu_block_indices_list_obj,
            py::object priorities_obj, uint64_t bundle_id, py::object sort_keys_obj) {
@@ -355,8 +341,8 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
                 cpu_block_indices_per_layer =
                     extract_nested_int64_list(cpu_block_indices_list_obj);
             }
-            std::vector<int> priorities = extract_int_list(priorities_obj);
-            std::vector<int64_t> sort_keys = extract_int64_list(sort_keys_obj);
+            std::vector<int> priorities = extract_integer_list<int>(priorities_obj);
+            std::vector<int64_t> sort_keys = extract_integer_list<int64_t>(sort_keys_obj);
 
             py::gil_scoped_release release;
             Context::unzip_from_mem_batch(contexts, mem, batch, tensor_keys,
@@ -366,34 +352,6 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         py::arg("contexts"), py::arg("cache"), py::arg("batch"), py::arg("tensor_keys"),
         py::arg("cpu_block_indices_list"), py::arg("priorities"), py::arg("bundle_id") = 0,
         py::arg("sort_keys"));
-
-    m.def(
-        "unzip_from_mem_batch",
-        [](py::object contexts_obj, kv_pool::Mem &mem, const std::string &label,
-           py::object tensor_keys_obj, py::object chunk_labels_obj, py::object chunk_indices_obj,
-           py::object cpu_block_indices_list_obj, py::object priorities_obj, uint64_t bundle_id,
-           py::object sort_keys_obj) {
-            std::vector<Context *> contexts = extract_context_list(contexts_obj);
-            std::vector<std::string> tensor_keys = extract_string_list(tensor_keys_obj);
-            std::vector<std::string> chunk_labels = extract_string_list(chunk_labels_obj);
-            std::vector<int64_t> chunk_indices = extract_int64_list(chunk_indices_obj);
-            std::vector<std::vector<int64_t>> cpu_block_indices_per_layer;
-            if (!cpu_block_indices_list_obj.is_none()) {
-                cpu_block_indices_per_layer =
-                    extract_nested_int64_list(cpu_block_indices_list_obj);
-            }
-            std::vector<int> priorities = extract_int_list(priorities_obj);
-            std::vector<int64_t> sort_keys = extract_int64_list(sort_keys_obj);
-
-            py::gil_scoped_release release;
-            Context::unzip_from_mem_batch(contexts, mem, label, tensor_keys,
-                                          std::move(chunk_labels), std::move(chunk_indices),
-                                          std::move(cpu_block_indices_per_layer), priorities,
-                                          bundle_id, sort_keys);
-        },
-        py::arg("contexts"), py::arg("cache"), py::arg("label"), py::arg("tensor_keys"),
-        py::arg("chunk_labels"), py::arg("chunk_indices"), py::arg("cpu_block_indices_list"),
-        py::arg("priorities"), py::arg("bundle_id") = 0, py::arg("sort_keys"));
 
     m.def(
         "compress_tensors",

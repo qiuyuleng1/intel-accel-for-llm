@@ -8,7 +8,6 @@ import os
 import threading
 import time
 import torch
-import numpy as np
 from typing import Any, Dict, List, Mapping, Optional, Set, TYPE_CHECKING, Union, cast
 import psutil
 from ..envs import envs

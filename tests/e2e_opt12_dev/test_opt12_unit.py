@@ -209,13 +209,14 @@ class TestOpt12Rebased(unittest.TestCase):
                 allocs.append(alloc)
                 raw_lists.append(list(alloc.indices))
 
+            chunk_batch = torch_ext.prepare_chunk_batch(
+                flow.mem, "lbl", labels, list(range(16, 32))
+            )
             torch_ext.unzip_from_mem_batch(
                 ctxs,
                 flow.mem,
-                "lbl",
+                chunk_batch,
                 layer_names,
-                labels,
-                list(range(16, 32)),
                 raw_lists,
                 [0, 0, 0, 0],
                 0,

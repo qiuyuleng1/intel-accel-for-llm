@@ -139,6 +139,32 @@ struct ZipToMemWork {
     }
 };
 
+void validate_batch_contexts(const std::vector<Context *> &contexts,
+                             const Context::ChunkBatch &batch,
+                             const std::vector<std::vector<int64_t>> &cpu_block_indices_per_layer) {
+    const size_t num_layers = contexts.size();
+    const bool in_place = cpu_block_indices_per_layer.empty();
+    const size_t num_chunks = batch.chunk_indices->size();
+
+    IAXL_CHECK(num_layers > 0, "batch transfer: contexts must not be empty");
+    IAXL_CHECK(in_place || cpu_block_indices_per_layer.size() == num_layers,
+               "batch transfer: cpu_block_indices_per_layer size differs");
+
+    for (size_t layer_index = 0; layer_index < num_layers; ++layer_index) {
+        Context *ctx = contexts[layer_index];
+        IAXL_CHECK(ctx != nullptr, "batch transfer: context must not be null");
+        IAXL_CHECK(batch.max_chunk_idx < ctx->pool().num_blocks, "block index out of range");
+        if (in_place) {
+            IAXL_CHECK(batch.max_chunk_idx < ctx->cpu_pool().num_blocks,
+                       "block index out of range");
+        } else {
+            IAXL_CHECK(cpu_block_indices_per_layer[layer_index].size() == num_chunks,
+                       "batch transfer: cpu_block_indices and chunk_indices differ");
+            ctx->cpu_pool().check_indices(cpu_block_indices_per_layer[layer_index]);
+        }
+    }
+}
+
 } // namespace
 
 Context::ChunkBatch Context::prepare_chunk_batch(const kv_pool::Mem &mem, const std::string &label,
@@ -160,7 +186,6 @@ Context::ChunkBatch Context::prepare_chunk_batch(const kv_pool::Mem &mem, const 
     ChunkBatch batch;
     batch.lookup_cache = mem.create_lookup_cache(label, std::move(chunk_labels));
     batch.chunk_indices = std::make_shared<const std::vector<int64_t>>(std::move(chunk_indices));
-    batch.min_chunk_idx = min_chunk_idx;
     batch.max_chunk_idx = max_chunk_idx;
     return batch;
 }
@@ -196,27 +221,11 @@ void Context::put_to_mem_batch(const std::vector<Context *> &contexts, kv_pool::
     const size_t num_layers = contexts.size();
     const bool in_place = cpu_block_indices_per_layer.empty();
     const std::string &label = kv_pool::Mem::lookup_cache_label(*batch.lookup_cache);
-    const size_t num_chunks = batch.chunk_indices->size();
     PROFILE_SCOPE_FMT("put_to_mem_batch %s layers=%zu", label.c_str(), num_layers);
 
-    IAXL_CHECK(num_layers > 0, "put_to_mem_batch: contexts must not be empty");
+    validate_batch_contexts(contexts, batch, cpu_block_indices_per_layer);
     IAXL_CHECK(tensor_keys.size() == num_layers && compress_flags.size() == num_layers,
                "put_to_mem_batch: per-layer argument sizes differ");
-    IAXL_CHECK(in_place || cpu_block_indices_per_layer.size() == num_layers,
-               "put_to_mem_batch: cpu_block_indices_per_layer size differs");
-
-    for (size_t layer_index = 0; layer_index < num_layers; ++layer_index) {
-        Context *ctx = contexts[layer_index];
-        IAXL_CHECK(ctx != nullptr, "put_to_mem_batch: context must not be null");
-        if (in_place) {
-            IAXL_CHECK(batch.max_chunk_idx < ctx->cpu_pool_.num_blocks, "block index out of range");
-        } else {
-            IAXL_CHECK(batch.max_chunk_idx < ctx->pool_->num_blocks, "block index out of range");
-            IAXL_CHECK(cpu_block_indices_per_layer[layer_index].size() == num_chunks,
-                       "put_to_mem_batch: cpu_block_indices and chunk_indices differ");
-            ctx->cpu_pool_.check_indices(cpu_block_indices_per_layer[layer_index]);
-        }
-    }
 
     for (size_t layer_index = 0; layer_index < num_layers; ++layer_index) {
         Context *ctx = contexts[layer_index];
@@ -254,28 +263,12 @@ void Context::unzip_from_mem_batch(
     const size_t num_layers = contexts.size();
     const bool in_place = cpu_block_indices_per_layer.empty();
     const std::string &label = kv_pool::Mem::lookup_cache_label(*batch.lookup_cache);
-    const size_t num_chunks = batch.chunk_indices->size();
     PROFILE_SCOPE_FMT("unzip_from_mem_batch %s layers=%zu", label.c_str(), num_layers);
 
-    IAXL_CHECK(num_layers > 0, "unzip_from_mem_batch: contexts must not be empty");
+    validate_batch_contexts(contexts, batch, cpu_block_indices_per_layer);
     IAXL_CHECK(tensor_keys.size() == num_layers && priorities.size() == num_layers &&
                    sort_keys.size() == num_layers,
                "unzip_from_mem_batch: per-layer argument sizes differ");
-    IAXL_CHECK(in_place || cpu_block_indices_per_layer.size() == num_layers,
-               "unzip_from_mem_batch: cpu_block_indices_per_layer size differs");
-
-    for (size_t layer_index = 0; layer_index < num_layers; ++layer_index) {
-        Context *ctx = contexts[layer_index];
-        IAXL_CHECK(ctx != nullptr, "unzip_from_mem_batch: context must not be null");
-        IAXL_CHECK(batch.max_chunk_idx < ctx->pool_->num_blocks, "block index out of range");
-        if (in_place) {
-            IAXL_CHECK(batch.max_chunk_idx < ctx->cpu_pool_.num_blocks, "block index out of range");
-        } else {
-            IAXL_CHECK(cpu_block_indices_per_layer[layer_index].size() == num_chunks,
-                       "unzip_from_mem_batch: cpu_block_indices and chunk_indices differ");
-            ctx->cpu_pool_.check_indices(cpu_block_indices_per_layer[layer_index]);
-        }
-    }
 
     std::vector<std::shared_ptr<UnzipFromMemWork>> works(num_layers);
     for (size_t layer_index = 0; layer_index < num_layers; ++layer_index) {
@@ -315,32 +308,20 @@ void Context::unzip_from_mem_batch(
     }
 }
 
-void Context::unzip_from_mem_batch(
-    const std::vector<Context *> &contexts, kv_pool::Mem &mem, const std::string &label,
-    const std::vector<std::string> &tensor_keys, std::vector<std::string> chunk_labels,
-    std::vector<int64_t> chunk_indices,
-    std::vector<std::vector<int64_t>> cpu_block_indices_per_layer,
-    const std::vector<int> &priorities, uint64_t bundle_id,
-    const std::vector<int64_t> &sort_keys) {
-    ChunkBatch batch =
-        prepare_chunk_batch(mem, label, std::move(chunk_labels), std::move(chunk_indices));
-    unzip_from_mem_batch(contexts, mem, batch, tensor_keys,
-                         std::move(cpu_block_indices_per_layer), priorities, bundle_id, sort_keys);
-}
-
 void Context::unzip_from_mem(kv_pool::Mem &mem, const std::string &label,
                              const std::string &tensor_key,
                              const std::vector<std::string> &chunk_labels,
                              const std::vector<int64_t> &chunk_indices,
                              const std::vector<int64_t> &cpu_block_indices, int priority,
                              uint64_t bundle_id, int64_t sort_key) {
+    ChunkBatch batch = prepare_chunk_batch(mem, label, chunk_labels, chunk_indices);
     std::vector<Context *> contexts{this};
     std::vector<std::string> tensor_keys{tensor_key};
     std::vector<std::vector<int64_t>> cpu_blocks{cpu_block_indices};
     std::vector<int> priorities{priority};
     std::vector<int64_t> sort_keys{sort_key};
-    unzip_from_mem_batch(contexts, mem, label, tensor_keys, chunk_labels, chunk_indices,
-                         std::move(cpu_blocks), priorities, bundle_id, sort_keys);
+    unzip_from_mem_batch(contexts, mem, batch, tensor_keys, std::move(cpu_blocks), priorities,
+                         bundle_id, sort_keys);
 }
 
 void Context::zip_wait() {

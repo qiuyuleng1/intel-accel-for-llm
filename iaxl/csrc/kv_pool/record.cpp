@@ -16,8 +16,6 @@
 #include <list>
 #include <mutex>
 #include <string>
-#include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 #include <sqlite3.h>
@@ -56,14 +54,19 @@ double now_seconds() {
 // scale) so that Record::evict's timestamp cut can stop inside a batch instead of taking all of it.
 constexpr double kRowStep = 1e-6;
 
+struct PendingGuard {
+    std::atomic<uint64_t> *counter;
+    ~PendingGuard() { counter->fetch_sub(1, std::memory_order_release); }
+};
+
 } // namespace
 
 class Record::Impl {
   public:
     Impl(const std::string &sqlite_path, bool cleanup_unpersisted)
-        : sqlite_path_(sqlite_path), db_(nullptr), read_db_(nullptr), stmt_(nullptr),
-          touch_stmt_(nullptr), has_stmt_(nullptr), has_stmt_db_(nullptr), persisted_stmt_(nullptr),
-          persisted_stmt_db_(nullptr), queue_("TZ-REC") {
+        : sqlite_path_(sqlite_path), db_(nullptr), read_db_(nullptr), query_db_(nullptr),
+          stmt_(nullptr), touch_stmt_(nullptr), has_stmt_(nullptr), persisted_stmt_(nullptr),
+          queue_("TZ-REC") {
 
         int rc = sqlite3_open(sqlite_path_.c_str(), &db_);
         if (rc != SQLITE_OK) {
@@ -110,30 +113,30 @@ class Record::Impl {
         const char *touch_sql = "UPDATE chunks SET last_access = ? WHERE chunk_label = ?";
         SQLITE_CHECK(sqlite3_prepare_v2(db_, touch_sql, -1, &touch_stmt_, nullptr));
 
-        const char *has_sql = "SELECT 1 FROM chunks WHERE chunk_label = ?";
-        SQLITE_CHECK(sqlite3_prepare_v2(db_, has_sql, -1, &has_stmt_db_, nullptr));
-
-        const char *persisted_sql = "SELECT persisted FROM chunks WHERE chunk_label = ?";
-        SQLITE_CHECK(sqlite3_prepare_v2(db_, persisted_sql, -1, &persisted_stmt_db_, nullptr));
-
+        query_db_ = db_;
         if (sqlite_path_ != ":memory:") {
             int read_rc = sqlite3_open_v2(sqlite_path_.c_str(), &read_db_, SQLITE_OPEN_READONLY,
                                           nullptr);
             if (read_rc == SQLITE_OK && read_db_) {
-                SQLITE_CHECK(sqlite3_exec(read_db_, "PRAGMA query_only=ON", nullptr, nullptr, nullptr));
+                SQLITE_CHECK(
+                    sqlite3_exec(read_db_, "PRAGMA query_only=ON", nullptr, nullptr, nullptr));
                 SQLITE_CHECK(
                     sqlite3_exec(read_db_, "PRAGMA cache_size=-1048576", nullptr, nullptr, nullptr));
                 SQLITE_CHECK(
                     sqlite3_exec(read_db_, "PRAGMA mmap_size=1073741824", nullptr, nullptr, nullptr));
                 sqlite3_busy_timeout(read_db_, 60000);
-                SQLITE_CHECK(sqlite3_prepare_v2(read_db_, has_sql, -1, &has_stmt_, nullptr));
-                SQLITE_CHECK(
-                    sqlite3_prepare_v2(read_db_, persisted_sql, -1, &persisted_stmt_, nullptr));
+                query_db_ = read_db_;
             } else if (read_db_) {
                 sqlite3_close(read_db_);
                 read_db_ = nullptr;
             }
         }
+
+        const char *has_sql = "SELECT 1 FROM chunks WHERE chunk_label = ?";
+        SQLITE_CHECK(sqlite3_prepare_v2(query_db_, has_sql, -1, &has_stmt_, nullptr));
+
+        const char *persisted_sql = "SELECT persisted FROM chunks WHERE chunk_label = ?";
+        SQLITE_CHECK(sqlite3_prepare_v2(query_db_, persisted_sql, -1, &persisted_stmt_, nullptr));
 
         queue_.init();
     }
@@ -150,10 +153,7 @@ class Record::Impl {
         std::future<void> future;
         try {
             future = queue_.submit([this, group_keys = std::move(group_keys)]() {
-                struct PendingGuard {
-                    std::atomic<uint64_t> *counter;
-                    ~PendingGuard() { counter->fetch_sub(1, std::memory_order_release); }
-                } guard{&structural_pending_};
+                PendingGuard guard{&structural_pending_};
 
                 double current_time = now_seconds();
 
@@ -318,30 +318,27 @@ class Record::Impl {
         std::lock_guard<std::mutex> lock(operation_mutex_);
         if (!read_db_ || structural_pending_.load(std::memory_order_acquire) > 0)
             sync_locked();
-        assert(db_ && "[Record] db_ must not be null");
+        assert(query_db_ && "[Record] query_db_ must not be null");
 
         const size_t n = chunk_labels.size();
         std::vector<bool> results(n, false);
         if (n == 0)
             return results;
 
-        sqlite3 *query_db = read_db_ ? read_db_ : db_;
-        sqlite3_stmt *query_stmt = read_db_ ? persisted_stmt_ : persisted_stmt_db_;
-
-        SQLITE_CHECK(sqlite3_exec(query_db, "BEGIN", nullptr, nullptr, nullptr));
+        SQLITE_CHECK(sqlite3_exec(query_db_, "BEGIN", nullptr, nullptr, nullptr));
         for (size_t i = 0; i < n; ++i) {
-            sqlite3_reset(query_stmt);
-            SQLITE_CHECK(sqlite3_bind_text(query_stmt, 1, chunk_labels[i].data(),
+            sqlite3_reset(persisted_stmt_);
+            SQLITE_CHECK(sqlite3_bind_text(persisted_stmt_, 1, chunk_labels[i].data(),
                                            static_cast<int>(chunk_labels[i].size()), SQLITE_STATIC));
-            int rc = sqlite3_step(query_stmt);
+            int rc = sqlite3_step(persisted_stmt_);
             if (rc == SQLITE_ROW) {
-                results[i] = (sqlite3_column_int(query_stmt, 0) == 1);
+                results[i] = (sqlite3_column_int(persisted_stmt_, 0) == 1);
             } else {
                 SQLITE_CHECK_DONE(rc);
             }
         }
-        sqlite3_reset(query_stmt);
-        SQLITE_CHECK(sqlite3_exec(query_db, "COMMIT", nullptr, nullptr, nullptr));
+        sqlite3_reset(persisted_stmt_);
+        SQLITE_CHECK(sqlite3_exec(query_db_, "COMMIT", nullptr, nullptr, nullptr));
 
         return results;
     }
@@ -352,12 +349,19 @@ class Record::Impl {
     }
 
     std::vector<bool> has(const std::string &label, const std::vector<std::string> &chunk_labels) {
-        return query_existence(label, chunk_labels, false);
+        std::lock_guard<std::mutex> lock(operation_mutex_);
+        return query_existence_locked(label, chunk_labels, nullptr);
     }
 
     std::vector<bool> has_and_touch(const std::string &label,
                                     const std::vector<std::string> &chunk_labels) {
-        return query_existence(label, chunk_labels, true);
+        std::lock_guard<std::mutex> lock(operation_mutex_);
+        std::vector<std::string> hit_group_keys;
+        hit_group_keys.reserve(chunk_labels.size());
+        std::vector<bool> results = query_existence_locked(label, chunk_labels, &hit_group_keys);
+        if (!hit_group_keys.empty())
+            submit_touch_group_keys_locked(std::move(hit_group_keys));
+        return results;
     }
 
     void shutdown() {
@@ -376,19 +380,12 @@ class Record::Impl {
             sqlite3_finalize(persisted_stmt_);
             persisted_stmt_ = nullptr;
         }
+        query_db_ = nullptr;
         if (read_db_) {
             sqlite3_close(read_db_);
             read_db_ = nullptr;
         }
 
-        if (has_stmt_db_) {
-            sqlite3_finalize(has_stmt_db_);
-            has_stmt_db_ = nullptr;
-        }
-        if (persisted_stmt_db_) {
-            sqlite3_finalize(persisted_stmt_db_);
-            persisted_stmt_db_ = nullptr;
-        }
         if (touch_stmt_) {
             sqlite3_finalize(touch_stmt_);
             touch_stmt_ = nullptr;
@@ -430,13 +427,12 @@ class Record::Impl {
         track_future_locked(std::move(future));
     }
 
-    std::vector<bool> query_existence(const std::string &label,
-                                      const std::vector<std::string> &chunk_labels,
-                                      bool touch_hits) {
-        std::lock_guard<std::mutex> lock(operation_mutex_);
+    std::vector<bool> query_existence_locked(const std::string &label,
+                                             const std::vector<std::string> &chunk_labels,
+                                             std::vector<std::string> *hit_group_keys) {
         if (!read_db_ || structural_pending_.load(std::memory_order_acquire) > 0)
             sync_locked();
-        assert(db_ && "[Record] db_ must not be null");
+        assert(query_db_ && "[Record] query_db_ must not be null");
 
         const size_t n = chunk_labels.size();
         std::vector<bool> results(n, false);
@@ -447,35 +443,25 @@ class Record::Impl {
         std::string group_key = label + LABEL_SEP;
         const size_t prefix = group_key.size();
 
-        std::vector<std::string> hit_group_keys;
-        if (touch_hits)
-            hit_group_keys.reserve(n);
-
-        sqlite3 *query_db = read_db_ ? read_db_ : db_;
-        sqlite3_stmt *query_stmt = read_db_ ? has_stmt_ : has_stmt_db_;
-
-        SQLITE_CHECK(sqlite3_exec(query_db, "BEGIN", nullptr, nullptr, nullptr));
+        SQLITE_CHECK(sqlite3_exec(query_db_, "BEGIN", nullptr, nullptr, nullptr));
         for (size_t i = 0; i < n; ++i) {
             validate_label_component(chunk_labels[i]);
             group_key.resize(prefix);
             group_key.append(chunk_labels[i]);
-            sqlite3_reset(query_stmt);
-            SQLITE_CHECK(sqlite3_bind_text(query_stmt, 1, group_key.data(),
+            sqlite3_reset(has_stmt_);
+            SQLITE_CHECK(sqlite3_bind_text(has_stmt_, 1, group_key.data(),
                                            static_cast<int>(group_key.size()), SQLITE_STATIC));
-            int rc = sqlite3_step(query_stmt);
+            int rc = sqlite3_step(has_stmt_);
             if (rc == SQLITE_ROW) {
                 results[i] = true;
-                if (touch_hits)
-                    hit_group_keys.push_back(group_key);
+                if (hit_group_keys != nullptr)
+                    hit_group_keys->push_back(group_key);
             } else {
                 SQLITE_CHECK_DONE(rc);
             }
         }
-        sqlite3_reset(query_stmt);
-        SQLITE_CHECK(sqlite3_exec(query_db, "COMMIT", nullptr, nullptr, nullptr));
-
-        if (touch_hits && !hit_group_keys.empty())
-            submit_touch_group_keys_locked(std::move(hit_group_keys));
+        sqlite3_reset(has_stmt_);
+        SQLITE_CHECK(sqlite3_exec(query_db_, "COMMIT", nullptr, nullptr, nullptr));
 
         return results;
     }
@@ -523,12 +509,11 @@ class Record::Impl {
     std::string sqlite_path_;
     sqlite3 *db_;
     sqlite3 *read_db_;
+    sqlite3 *query_db_;
     sqlite3_stmt *stmt_;
     sqlite3_stmt *touch_stmt_;
     sqlite3_stmt *has_stmt_;
-    sqlite3_stmt *has_stmt_db_;
     sqlite3_stmt *persisted_stmt_;
-    sqlite3_stmt *persisted_stmt_db_;
     TaskQueue queue_;
 
     mutable std::mutex operation_mutex_;

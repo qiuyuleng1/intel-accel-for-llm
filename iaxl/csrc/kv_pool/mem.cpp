@@ -43,6 +43,15 @@ double now_timestamp() {
     return std::chrono::duration<double>(now.time_since_epoch()).count();
 }
 
+void free_remaining_data_ptrs(std::vector<char *> &data_ptrs, size_t start_index) {
+    for (size_t j = start_index; j < data_ptrs.size(); ++j) {
+        if (data_ptrs[j]) {
+            free(data_ptrs[j]);
+            data_ptrs[j] = nullptr;
+        }
+    }
+}
+
 struct StringHash {
     using is_transparent = void;
     size_t operator()(std::string_view s) const noexcept {
@@ -325,184 +334,60 @@ class Mem::Impl {
         uint64_t batch_zip_bytes = 0;
         uint64_t batch_puts = 0;
 
-        auto free_remaining = [&](size_t start_index) {
-            for (size_t j = start_index; j < n; ++j) {
-                if (data_ptrs[j]) {
-                    free(data_ptrs[j]);
-                    data_ptrs[j] = nullptr;
-                }
-            }
-        };
-
-        auto write_into_existing_group = [&](detail::EntryGroup &group, char *data, size_t size,
-                                             bool touch_lru) {
-            detail::SubEntry &sub = group.get_or_create(tensor_slot);
-            if (sub.data) {
-                current_bytes_ -= sub.size;
-                group.total_entry_bytes -= sub.size;
-                free(sub.data);
-            } else {
-                group.live_entries++;
-                total_entries_++;
-            }
-            sub.data = data;
-            sub.size = size;
-            current_bytes_ += size;
-            group.total_entry_bytes += size;
-            if (touch_lru) {
-                group.last_access = now;
-                lru_remove(&group);
-                lru_push_back(&group);
-            }
-            if (group.is_persisted) {
-                group.is_persisted = false;
-                unpersisted_push_back(&group);
-            }
-        };
-
-        auto insert_new_group = [&](std::string_view group_key_sv, char *data, size_t size) {
-            decltype(cache_.begin()) new_it;
-            try {
-                auto new_group = std::make_shared<detail::EntryGroup>();
-                const size_t configured_reserve =
-                    envs.IAXL_CACHE_CACHEGROUP_SIZE > 0
-                        ? static_cast<size_t>(envs.IAXL_CACHE_CACHEGROUP_SIZE)
-                        : 0;
-                const size_t reserve_entries =
-                    std::max(configured_reserve, slot_to_tensor_key_.size());
-                if (reserve_entries > 0)
-                    new_group->entries.reserve(reserve_entries);
-                auto [it2, inserted] =
-                    cache_.emplace(std::string(group_key_sv), std::move(new_group));
-                new_it = it2;
-            } catch (const std::bad_alloc &) {
-                free(data);
-                throw std::runtime_error(
-                    "[Mem] failed to allocate new cache group '" + std::string(group_key_sv) +
-                    "'. DDR pool usage: " + std::to_string(current_bytes_ / (1024 * 1024)) +
-                    " MB / " + std::to_string(capacity_bytes_ / (1024 * 1024)) + " MB capacity, " +
-                    std::to_string(cache_.size()) +
-                    " groups. System memory exhausted. "
-                    "Increase IAXL_DDR_POOL_SIZE_GB or enable cache eviction.");
-            }
-            detail::EntryGroup &group = *new_it->second;
-            group.group_key_ptr = &new_it->first;
-            detail::SubEntry &sub = group.get_or_create(tensor_slot);
-            sub.data = data;
-            sub.size = size;
-            group.live_entries = 1;
-            group.total_entry_bytes = size;
-            group.created_at = now;
-            group.last_access = now;
-            group.is_persisted = false;
-
-            current_bytes_ += size;
-            total_entries_++;
-
-            lru_push_back(&group);
-            unpersisted_push_back(&group);
-
-            if (cache_.size() > (size_t)envs.IAXL_CACHE_CACHEGROUP_NUM) {
-                fprintf(stderr,
-                        "[Mem] WARN: cache groups (%zu) "
-                        "exceeded reserve (%zu), rehash triggered\n",
-                        cache_.size(), (size_t)envs.IAXL_CACHE_CACHEGROUP_NUM);
-            }
-            return new_it->second;
-        };
-
         std::string group_key;
         size_t prefix = 0;
-
         if (!lookup_cache.resolved) {
             lookup_cache.groups.resize(n);
             group_key = label + LABEL_SEP;
             prefix = group_key.size();
+        }
 
-            for (size_t i = 0; i < n; ++i) {
-                char *data = data_ptrs[i];
-                const size_t size = sizes[i];
-                if (!data) {
-                    free_remaining(i + 1);
-                    throw std::runtime_error(
-                        "[Mem] memory allocation failed for '" +
-                        make_chunk_label(label, tensor_key, chunk_ids[i]) + "' (" +
-                        std::to_string(size) + " bytes). DDR pool usage: " +
-                        std::to_string(current_bytes_ / (1024 * 1024)) + " MB / " +
-                        std::to_string(capacity_bytes_ / (1024 * 1024)) +
-                        " MB capacity. Increase IAXL_DDR_POOL_SIZE_GB or enable cache eviction.");
-                }
-                data_ptrs[i] = nullptr;
-
-                if (has_unzip_sizes && unzip_sizes[i] > 0) {
-                    batch_unzip_bytes += unzip_sizes[i];
-                    batch_zip_bytes += size;
-                }
-
-                group_key.resize(prefix);
-                group_key.append(chunk_ids[i]);
-                auto it = cache_.find(group_key);
-                if (it != cache_.end()) {
-                    write_into_existing_group(*it->second, data, size, true);
-                    lookup_cache.groups[i] = it->second;
-                } else {
-                    try {
-                        lookup_cache.groups[i] = insert_new_group(group_key, data, size);
-                    } catch (...) {
-                        free_remaining(i + 1);
-                        throw;
-                    }
-                }
-                batch_puts++;
+        for (size_t i = 0; i < n; ++i) {
+            char *data = data_ptrs[i];
+            const size_t size = sizes[i];
+            if (!data) {
+                detail::free_remaining_data_ptrs(data_ptrs, i + 1);
+                throw std::runtime_error(
+                    "[Mem] memory allocation failed for '" +
+                    make_chunk_label(label, tensor_key, chunk_ids[i]) + "' (" +
+                    std::to_string(size) + " bytes). DDR pool usage: " +
+                    std::to_string(current_bytes_ / (1024 * 1024)) + " MB / " +
+                    std::to_string(capacity_bytes_ / (1024 * 1024)) +
+                    " MB capacity. Increase IAXL_DDR_POOL_SIZE_GB or enable cache eviction.");
             }
-            lookup_cache.resolved = true;
-        } else {
-            for (size_t i = 0; i < n; ++i) {
-                char *data = data_ptrs[i];
-                const size_t size = sizes[i];
-                if (!data) {
-                    free_remaining(i + 1);
-                    throw std::runtime_error(
-                        "[Mem] memory allocation failed for '" +
-                        make_chunk_label(label, tensor_key, chunk_ids[i]) + "' (" +
-                        std::to_string(size) + " bytes). DDR pool usage: " +
-                        std::to_string(current_bytes_ / (1024 * 1024)) + " MB / " +
-                        std::to_string(capacity_bytes_ / (1024 * 1024)) +
-                        " MB capacity. Increase IAXL_DDR_POOL_SIZE_GB or enable cache eviction.");
-                }
-                data_ptrs[i] = nullptr;
+            data_ptrs[i] = nullptr;
 
-                if (has_unzip_sizes && unzip_sizes[i] > 0) {
-                    batch_unzip_bytes += unzip_sizes[i];
-                    batch_zip_bytes += size;
-                }
+            if (has_unzip_sizes && unzip_sizes[i] > 0) {
+                batch_unzip_bytes += unzip_sizes[i];
+                batch_zip_bytes += size;
+            }
 
+            if (lookup_cache.resolved) {
                 detail::EntryGroup *group = lookup_cache.groups[i].get();
                 if (group && !group->evicted) {
-                    write_into_existing_group(*group, data, size, false);
-                } else {
-                    if (group_key.empty()) {
-                        group_key = label + LABEL_SEP;
-                        prefix = group_key.size();
-                    }
-                    group_key.resize(prefix);
-                    group_key.append(chunk_ids[i]);
-                    auto it = cache_.find(group_key);
-                    if (it != cache_.end()) {
-                        write_into_existing_group(*it->second, data, size, true);
-                        lookup_cache.groups[i] = it->second;
-                    } else {
-                        try {
-                            lookup_cache.groups[i] = insert_new_group(group_key, data, size);
-                        } catch (...) {
-                            free_remaining(i + 1);
-                            throw;
-                        }
-                    }
+                    write_entry_to_group_unlocked(*group, tensor_slot, data, size);
+                    batch_puts++;
+                    continue;
                 }
-                batch_puts++;
             }
+
+            if (group_key.empty()) {
+                group_key = label + LABEL_SEP;
+                prefix = group_key.size();
+            }
+            group_key.resize(prefix);
+            group_key.append(chunk_ids[i]);
+            try {
+                lookup_cache.groups[i] =
+                    lookup_or_insert_group_unlocked(group_key, tensor_slot, data, size, now);
+            } catch (...) {
+                detail::free_remaining_data_ptrs(data_ptrs, i + 1);
+                throw;
+            }
+            batch_puts++;
         }
+
+        lookup_cache.resolved = true;
 
         if (batch_unzip_bytes > 0) {
             total_unzip_bytes_.fetch_add(batch_unzip_bytes, std::memory_order_relaxed);
@@ -1005,6 +890,100 @@ class Mem::Impl {
         return slot;
     }
 
+    void touch_group_lru_unlocked(detail::EntryGroup &group, double now) {
+        group.last_access = now;
+        lru_remove(&group);
+        lru_push_back(&group);
+    }
+
+    void write_entry_to_group_unlocked(detail::EntryGroup &group, uint32_t tensor_slot, char *data,
+                                       size_t size) {
+        detail::SubEntry &sub = group.get_or_create(tensor_slot);
+        if (sub.data) {
+            current_bytes_ -= sub.size;
+            group.total_entry_bytes -= sub.size;
+            free(sub.data);
+        } else {
+            group.live_entries++;
+            total_entries_++;
+        }
+        sub.data = data;
+        sub.size = size;
+        current_bytes_ += size;
+        group.total_entry_bytes += size;
+
+        if (group.is_persisted) {
+            group.is_persisted = false;
+            unpersisted_push_back(&group);
+        }
+    }
+
+    std::shared_ptr<detail::EntryGroup> insert_new_group_unlocked(std::string_view group_key_sv,
+                                                                  uint32_t tensor_slot, char *data,
+                                                                  size_t size, double now) {
+        decltype(cache_.begin()) new_it;
+        try {
+            auto new_group = std::make_shared<detail::EntryGroup>();
+            const size_t configured_reserve =
+                envs.IAXL_CACHE_CACHEGROUP_SIZE > 0
+                    ? static_cast<size_t>(envs.IAXL_CACHE_CACHEGROUP_SIZE)
+                    : 0;
+            const size_t reserve_entries =
+                std::max(configured_reserve, slot_to_tensor_key_.size());
+            if (reserve_entries > 0)
+                new_group->entries.reserve(reserve_entries);
+            auto [it2, inserted] =
+                cache_.emplace(std::string(group_key_sv), std::move(new_group));
+            new_it = it2;
+        } catch (const std::bad_alloc &) {
+            free(data);
+            throw std::runtime_error(
+                "[Mem] failed to allocate new cache group '" + std::string(group_key_sv) +
+                "'. DDR pool usage: " + std::to_string(current_bytes_ / (1024 * 1024)) +
+                " MB / " + std::to_string(capacity_bytes_ / (1024 * 1024)) + " MB capacity, " +
+                std::to_string(cache_.size()) +
+                " groups. System memory exhausted. "
+                "Increase IAXL_DDR_POOL_SIZE_GB or enable cache eviction.");
+        }
+        detail::EntryGroup &group = *new_it->second;
+        group.group_key_ptr = &new_it->first;
+
+        detail::SubEntry &sub = group.get_or_create(tensor_slot);
+        sub.data = data;
+        sub.size = size;
+        group.live_entries = 1;
+        group.total_entry_bytes = size;
+        group.created_at = now;
+        group.last_access = now;
+        group.is_persisted = false;
+
+        current_bytes_ += size;
+        total_entries_++;
+
+        lru_push_back(&group);
+        unpersisted_push_back(&group);
+
+        if (cache_.size() > (size_t)envs.IAXL_CACHE_CACHEGROUP_NUM) {
+            fprintf(stderr,
+                    "[Mem] WARN: cache groups (%zu) "
+                    "exceeded reserve (%zu), rehash triggered\n",
+                    cache_.size(), (size_t)envs.IAXL_CACHE_CACHEGROUP_NUM);
+        }
+        return new_it->second;
+    }
+
+    std::shared_ptr<detail::EntryGroup>
+    lookup_or_insert_group_unlocked(std::string_view group_key_sv, uint32_t tensor_slot, char *data,
+                                    size_t size, double now) {
+        auto it = cache_.find(group_key_sv);
+        if (it != cache_.end()) {
+            write_entry_to_group_unlocked(*it->second, tensor_slot, data, size);
+            touch_group_lru_unlocked(*it->second, now);
+            return it->second;
+        }
+        return insert_new_group_unlocked(group_key_sv, tensor_slot, data, size, now);
+    }
+
     void put_one_unlocked(const std::string &full_label, char *data, size_t size, size_t unzip_size,
                           double now) {
         if (!data) {
@@ -1021,82 +1000,7 @@ class Mem::Impl {
         }
         auto [group_key_sv, tensor_key_sv] = parse_full_label(full_label);
         const uint32_t tensor_slot = get_or_create_tensor_slot_unlocked(tensor_key_sv);
-
-        auto it = cache_.find(group_key_sv);
-        if (it != cache_.end()) {
-            detail::EntryGroup &group = *it->second;
-            detail::SubEntry &sub = group.get_or_create(tensor_slot);
-            if (sub.data) {
-                current_bytes_ -= sub.size;
-                group.total_entry_bytes -= sub.size;
-                free(sub.data);
-            } else {
-                group.live_entries++;
-                total_entries_++;
-            }
-            sub.data = data;
-            sub.size = size;
-            current_bytes_ += size;
-            group.total_entry_bytes += size;
-            group.last_access = now;
-
-            lru_remove(&group);
-            lru_push_back(&group);
-
-            if (group.is_persisted) {
-                group.is_persisted = false;
-                unpersisted_push_back(&group);
-            }
-        } else {
-            decltype(cache_.begin()) new_it;
-            try {
-                auto new_group = std::make_shared<detail::EntryGroup>();
-                const size_t configured_reserve =
-                    envs.IAXL_CACHE_CACHEGROUP_SIZE > 0
-                        ? static_cast<size_t>(envs.IAXL_CACHE_CACHEGROUP_SIZE)
-                        : 0;
-                const size_t reserve_entries =
-                    std::max(configured_reserve, slot_to_tensor_key_.size());
-                if (reserve_entries > 0)
-                    new_group->entries.reserve(reserve_entries);
-                auto [it2, inserted] =
-                    cache_.emplace(std::string(group_key_sv), std::move(new_group));
-                new_it = it2;
-            } catch (const std::bad_alloc &) {
-                free(data);
-                throw std::runtime_error(
-                    "[Mem] failed to allocate new cache group '" + std::string(group_key_sv) +
-                    "'. DDR pool usage: " + std::to_string(current_bytes_ / (1024 * 1024)) +
-                    " MB / " + std::to_string(capacity_bytes_ / (1024 * 1024)) + " MB capacity, " +
-                    std::to_string(cache_.size()) +
-                    " groups. System memory exhausted. "
-                    "Increase IAXL_DDR_POOL_SIZE_GB or enable cache eviction.");
-            }
-            detail::EntryGroup &group = *new_it->second;
-            group.group_key_ptr = &new_it->first;
-
-            detail::SubEntry &sub = group.get_or_create(tensor_slot);
-            sub.data = data;
-            sub.size = size;
-            group.live_entries = 1;
-            group.total_entry_bytes = size;
-            group.created_at = now;
-            group.last_access = now;
-            group.is_persisted = false;
-
-            current_bytes_ += size;
-            total_entries_++;
-
-            lru_push_back(&group);
-            unpersisted_push_back(&group);
-
-            if (cache_.size() > (size_t)envs.IAXL_CACHE_CACHEGROUP_NUM) {
-                fprintf(stderr,
-                        "[Mem] WARN: cache groups (%zu) "
-                        "exceeded reserve (%zu), rehash triggered\n",
-                        cache_.size(), (size_t)envs.IAXL_CACHE_CACHEGROUP_NUM);
-            }
-        }
+        lookup_or_insert_group_unlocked(group_key_sv, tensor_slot, data, size, now);
 
         puts_.fetch_add(1, std::memory_order_relaxed);
 

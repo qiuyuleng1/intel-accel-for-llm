@@ -76,6 +76,13 @@ class ReqMeta:
 
 
 @dataclass
+class _PreparedSaveGroup:
+    block_ids: list[int]
+    block_hashes: list[str]
+    chunk_batch: Any
+
+
+@dataclass
 class ReqState:
     num_computed_tokens: int = 0
     existence_cache: list[bool] = field(default_factory=list)
@@ -212,9 +219,7 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
         self._current_get_tasks: Optional[dict[str, Any]] = None
         self._current_put_tasks: dict[ReqId, list[dict[str, Any]]] = {}
         self._save_cache_meta: Optional[KVShrinkConnectorMetadata] = None
-        self._save_group_cache: dict[
-            tuple[ReqId, int], tuple[list[int], list[str], Any]
-        ] = {}
+        self._save_group_cache: dict[tuple[ReqId, int], _PreparedSaveGroup] = {}
         self._deferred_finished_req_ids: set[ReqId] = set()
         self._last_layer_name: Optional[str] = None
         # vLLM layer name -> KVStore key (the layer index as a string): short keys
@@ -780,16 +785,19 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
                     if block_ids
                     else None
                 )
-                cached = (block_ids, block_hashes, chunk_batch)
+                cached = _PreparedSaveGroup(
+                    block_ids=block_ids,
+                    block_hashes=block_hashes,
+                    chunk_batch=chunk_batch,
+                )
                 self._save_group_cache[cache_key] = cached
-            block_ids, block_hashes, chunk_batch = cached
-            if not block_ids:
+            if not cached.block_ids:
                 continue
             tasks = store.put(
-                block_indices=block_ids,
-                block_hashs=block_hashes,
+                block_indices=cached.block_ids,
+                block_hashs=cached.block_hashes,
                 layer_names=layer_keys,
-                chunk_batch=chunk_batch,
+                chunk_batch=cached.chunk_batch,
             )
             self._current_put_tasks.setdefault(req_id, []).append(tasks)
 

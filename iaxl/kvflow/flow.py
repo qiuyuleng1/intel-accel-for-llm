@@ -54,6 +54,25 @@ class Task:
         return f"Task(label={self.label!r}, tensor_key={self.tensor_key!r}, chunk_labels={self.chunk_labels})"
 
 
+@dataclass
+class _PutBatch:
+    contexts: List[Context] = field(default_factory=list)
+    tensor_keys: List[str] = field(default_factory=list)
+    allocations: List[StagingAlloc] = field(default_factory=list)
+    compress_flags: List[bool] = field(default_factory=list)
+    tasks: List[Task] = field(default_factory=list)
+
+
+@dataclass
+class _GetBatch:
+    contexts: List[Context] = field(default_factory=list)
+    tensor_keys: List[str] = field(default_factory=list)
+    allocations: List[StagingAlloc] = field(default_factory=list)
+    priorities: List[int] = field(default_factory=list)
+    sort_keys: List[int] = field(default_factory=list)
+    tasks: List[Task] = field(default_factory=list)
+
+
 class KVFlow:
     def __init__(
         self,
@@ -272,6 +291,42 @@ class KVFlow:
         cpu_pool = tensor_key if self._in_place else self.chunk_pool.NAME
         return Context.create(tensor_key, cpu_pool, direction, description, work_stream=work_stream)
 
+    def _submit_put_batch(self, chunk_batch: Any, batch: _PutBatch) -> None:
+        if not batch.contexts:
+            return
+        cpu_blocks_arg = None if self._in_place else batch.allocations
+        _iqt.put_to_mem_batch(
+            batch.contexts,
+            self.mem,
+            chunk_batch,
+            batch.tensor_keys,
+            cpu_blocks_arg,
+            batch.compress_flags,
+        )
+        if not self._in_place:
+            for task_item in batch.tasks:
+                self._pending_puts[id(task_item)] = task_item
+
+    def _submit_get_batch(
+        self, chunk_batch: Any, bundle_id: int, batch: _GetBatch
+    ) -> None:
+        if not batch.contexts:
+            return
+        cpu_blocks_arg = None if self._in_place else batch.allocations
+        _iqt.unzip_from_mem_batch(
+            batch.contexts,
+            self.mem,
+            chunk_batch,
+            batch.tensor_keys,
+            cpu_blocks_arg,
+            batch.priorities,
+            bundle_id,
+            batch.sort_keys,
+        )
+        if not self._in_place:
+            for task_item in batch.tasks:
+                self._pending_gets[id(task_item)] = task_item
+
     def prepare_chunk_batch(
         self,
         label: str,
@@ -313,33 +368,7 @@ class KVFlow:
 
         results: Dict[str, Task] = {}
         num_chunks = len(chunk_indices)
-
-        batch_contexts: List[Context] = []
-        batch_tensor_keys: List[str] = []
-        batch_allocations: List[StagingAlloc] = []
-        batch_compress: List[bool] = []
-        batch_tasks: List[Task] = []
-
-        def flush_batch() -> None:
-            if not batch_contexts:
-                return
-            cpu_blocks_arg = None if self._in_place else batch_allocations
-            _iqt.put_to_mem_batch(
-                batch_contexts,
-                self.mem,
-                chunk_batch,
-                batch_tensor_keys,
-                cpu_blocks_arg,
-                batch_compress,
-            )
-            if not self._in_place:
-                for task_item in batch_tasks:
-                    self._pending_puts[id(task_item)] = task_item
-            batch_contexts.clear()
-            batch_tensor_keys.clear()
-            batch_allocations.clear()
-            batch_compress.clear()
-            batch_tasks.clear()
+        batch = _PutBatch()
 
         first_tensor = True
         for tensor_index, tensor_key in enumerate(tensor_keys):
@@ -355,7 +384,8 @@ class KVFlow:
                 page_bytes = self._get_page_bytes(tensor_key)
                 allocation = self.chunk_pool.allocate(num_chunks, page_bytes)
                 if allocation is None:
-                    flush_batch()
+                    self._submit_put_batch(chunk_batch, batch)
+                    batch = _PutBatch()
                     allocation = self._allocate(num_chunks, tensor_key)
 
             compress = tensor_index >= skip_compression_count
@@ -367,14 +397,14 @@ class KVFlow:
                 chunk_labels=chunk_labels,
             )
             results[tensor_key] = task
-            batch_contexts.append(ctx)
-            batch_tensor_keys.append(tensor_key)
+            batch.contexts.append(ctx)
+            batch.tensor_keys.append(tensor_key)
             if allocation is not None:
-                batch_allocations.append(allocation)
-            batch_compress.append(compress)
-            batch_tasks.append(task)
+                batch.allocations.append(allocation)
+            batch.compress_flags.append(compress)
+            batch.tasks.append(task)
 
-        flush_batch()
+        self._submit_put_batch(chunk_batch, batch)
         return results
 
     @profile_func(lambda self, put_results, *_: f"(count={len(put_results)})")
@@ -446,37 +476,7 @@ class KVFlow:
         results: Dict[str, Task] = {}
         num_chunks = len(chunk_indices)
         chunk_batch = self.prepare_chunk_batch(label, chunk_indices, chunk_labels)
-
-        batch_contexts: List[Context] = []
-        batch_tensor_keys: List[str] = []
-        batch_allocations: List[StagingAlloc] = []
-        batch_priorities: List[int] = []
-        batch_sort_keys: List[int] = []
-        batch_tasks: List[Task] = []
-
-        def flush_batch() -> None:
-            if not batch_contexts:
-                return
-            cpu_blocks_arg = None if self._in_place else batch_allocations
-            _iqt.unzip_from_mem_batch_prepared(
-                batch_contexts,
-                self.mem,
-                chunk_batch,
-                batch_tensor_keys,
-                cpu_blocks_arg,
-                batch_priorities,
-                bundle_id,
-                batch_sort_keys,
-            )
-            if not self._in_place:
-                for task_item in batch_tasks:
-                    self._pending_gets[id(task_item)] = task_item
-            batch_contexts.clear()
-            batch_tensor_keys.clear()
-            batch_allocations.clear()
-            batch_priorities.clear()
-            batch_sort_keys.clear()
-            batch_tasks.clear()
+        batch = _GetBatch()
 
         first_tensor = True
         for tensor_key in tensor_keys:
@@ -492,7 +492,8 @@ class KVFlow:
                 page_bytes = self._get_page_bytes(tensor_key)
                 allocation = self.chunk_pool.allocate(num_chunks, page_bytes)
                 if allocation is None:
-                    flush_batch()
+                    self._submit_get_batch(chunk_batch, bundle_id, batch)
+                    batch = _GetBatch()
                     allocation = self._allocate(num_chunks, tensor_key)
             priority = 0 if priorities is None else priorities[tensor_key]
             sort_key = -1 if sort_keys is None else sort_keys[tensor_key]
@@ -505,15 +506,15 @@ class KVFlow:
                 chunk_labels=chunk_labels,
             )
             results[tensor_key] = task
-            batch_contexts.append(ctx)
-            batch_tensor_keys.append(tensor_key)
+            batch.contexts.append(ctx)
+            batch.tensor_keys.append(tensor_key)
             if allocation is not None:
-                batch_allocations.append(allocation)
-            batch_priorities.append(priority)
-            batch_sort_keys.append(sort_key)
-            batch_tasks.append(task)
+                batch.allocations.append(allocation)
+            batch.priorities.append(priority)
+            batch.sort_keys.append(sort_key)
+            batch.tasks.append(task)
 
-        flush_batch()
+        self._submit_get_batch(chunk_batch, bundle_id, batch)
         return results
 
     def set_bundles_priority(self, bundle_ids: List[int], priority: int) -> int:

@@ -87,7 +87,6 @@ class Context {
     struct ChunkBatch {
         std::shared_ptr<kv_pool::Mem::LookupCache> lookup_cache;
         std::shared_ptr<const std::vector<int64_t>> chunk_indices;
-        int64_t min_chunk_idx = 0;
         int64_t max_chunk_idx = 0;
     };
 
@@ -116,14 +115,6 @@ class Context {
     static void unzip_from_mem_batch(
         const std::vector<Context *> &contexts, kv_pool::Mem &mem, const ChunkBatch &batch,
         const std::vector<std::string> &tensor_keys,
-        std::vector<std::vector<int64_t>> cpu_block_indices_per_layer,
-        const std::vector<int> &priorities, uint64_t bundle_id,
-        const std::vector<int64_t> &sort_keys);
-
-    static void unzip_from_mem_batch(
-        const std::vector<Context *> &contexts, kv_pool::Mem &mem, const std::string &label,
-        const std::vector<std::string> &tensor_keys, std::vector<std::string> chunk_labels,
-        std::vector<int64_t> chunk_indices,
         std::vector<std::vector<int64_t>> cpu_block_indices_per_layer,
         const std::vector<int> &priorities, uint64_t bundle_id,
         const std::vector<int64_t> &sort_keys);
