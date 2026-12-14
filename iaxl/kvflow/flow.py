@@ -201,8 +201,8 @@ class KVFlow:
             self._page_bytes[tensor_key] = page_bytes
         return page_bytes
 
-    def _reap_completed_tasks(self) -> int:
-        reaped = 0
+    def _release_completed_tasks(self) -> int:
+        released = 0
         if self._pending_puts:
             done_put_ids: List[int] = []
             for task_id, task in self._pending_puts.items():
@@ -216,7 +216,7 @@ class KVFlow:
                 if task.allocation is not None:
                     self.chunk_pool.release(task.allocation)
                     task.allocation = None
-                reaped += 1
+                released += 1
 
         if self._pending_gets:
             done_get_ids: List[int] = []
@@ -234,9 +234,9 @@ class KVFlow:
                 if task.allocation is not None:
                     self.chunk_pool.release(task.allocation)
                     task.allocation = None
-                reaped += 1
+                released += 1
 
-        return reaped
+        return released
 
     def _allocate(self, count: int, tensor_key: str) -> StagingAlloc:
         page_bytes = self._get_page_bytes(tensor_key)
@@ -254,8 +254,8 @@ class KVFlow:
             if rounds == 1:
                 start = time.perf_counter()
             rounds += 1
-            reaped = self._reap_completed_tasks()
-            if reaped > 0:
+            released = self._release_completed_tasks()
+            if released > 0:
                 allocation = self.chunk_pool.allocate(count, page_bytes)
         if rounds > 1:
             logger.warning(
