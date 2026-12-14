@@ -1,0 +1,42 @@
+===========================================================
+Qwen3-32B benchmark  configs=[kvshrink-baseline]
+  MODEL=/media/model-space/Qwen3-32B TP_SIZE=8 CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7
+  input_len:concurrencies=[32000:1,32] output_len=128 MAX_MODEL_LEN=40960 BLOCK_SIZE=16
+  num_prompts=by concurrency [1:10 32:192] warmups=5 prewarm=largest concurrency*2 at hit 100 (vllm-wo-prefix: none)
+  IAXL_DDR_POOL_TOTAL_SIZE_GB=320 IAXL_SCRATCH_POOL_SIZE_GB=48
+  IAXL_KV_COMPRESSION=1 IAXL_QAT_ZIP_ENABLE=1 IAXL_IAA_ZIP_ENABLE=1 IAXL_CPU_ZIP_ENABLE=0 IAXL_DSA_GD_ENABLE=1
+  LMCACHE_CHUNK_SIZE=400 LMCACHE_L1_SIZE_GB=80
+  results -> /home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/results/Qwen3-32B_tp8_32k_qat_iaa_dsa_20261211_072241
+===========================================================
+
+### kvshrink-baseline serve=examples/kvshrink-vllm-serve.sh BASELINE= MAX_MODEL_LEN=40960 hit_rates=[80 100]
+    serve pid=1492875 log=/home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/results/Qwen3-32B_tp8_32k_qat_iaa_dsa_20261211_072241/kvshrink-baseline/serve.log
+    serve ready after 225s
+Traceback (most recent call last):
+  File "/home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/check_e2e_hit.py", line 99, in <module>
+    main()
+  File "/home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/check_e2e_hit.py", line 66, in main
+    cold_text = send_chat(args.port, args.model, prompt)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/check_e2e_hit.py", line 27, in send_chat
+    with urllib.request.urlopen(req, timeout=180) as resp:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 215, in urlopen
+    return opener.open(url, data, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 521, in open
+    response = meth(req, response)
+               ^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 630, in http_response
+    response = self.parent.error(
+               ^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 559, in error
+    return self._call_chain(*args)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 492, in _call_chain
+    result = func(*args)
+             ^^^^^^^^^^^
+  File "/usr/lib/python3.12/urllib/request.py", line 639, in http_error_default
+    raise HTTPError(req.full_url, code, msg, hdrs, fp)
+urllib.error.HTTPError: HTTP Error 500: Internal Server Error
+    serve stopped after 24s + 15s settle

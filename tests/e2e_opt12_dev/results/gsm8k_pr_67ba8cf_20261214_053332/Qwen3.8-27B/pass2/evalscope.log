@@ -1,0 +1,207 @@
+2026-12-14 05:40:13 - evalscope - [32mINFO[0m: Args: Task config is provided with CommandLine type.[0m
+2026-12-14 05:40:13 - evalscope - [33mWARNING[0m: Deprecated: The `judge_worker_num` parameter is deprecated and will be removed in v2.0.0. Use `eval_batch_size` instead.[0m
+2026-12-14 05:40:13 - evalscope - [32mINFO[0m: Running with native backend[0m
+2026-12-14 05:40:13 - evalscope - [32mINFO[0m: Dump task config to /home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/results/gsm8k_pr_67ba8cf_20261214_053332/Qwen3.8-27B/pass2/20261214_054013/configs/task_config.yaml[0m
+2026-12-14 05:40:13 - evalscope - [32mINFO[0m: {
+    "model_id": "Qwen3.8-27B",
+    "model_args": {},
+    "model_task": "text_generation",
+    "chat_template": null,
+    "datasets": [
+        "gsm8k"
+    ],
+    "dataset_args": {
+        "gsm8k": {
+            "name": "gsm8k",
+            "dataset_id": "AI-ModelScope/gsm8k",
+            "output_types": [
+                "generation"
+            ],
+            "subset_list": [
+                "main"
+            ],
+            "default_subset": "default",
+            "few_shot_num": 26,
+            "few_shot_random": false,
+            "train_split": "train",
+            "eval_split": "test",
+            "prompt_template": "{question}\nPlease reason step by step, and put your final answer within \\boxed{{}}.",
+            "few_shot_prompt_template": "Here are some examples of how to solve similar problems:\n\n{fewshot}\n\n{question}\nPlease reason step by step, and put your final answer within \\boxed{{}}.",
+            "system_prompt": null,
+            "query_template": null,
+            "pretty_name": "GSM8K",
+            "description": "\n## Overview\n\nGSM8K (Grade School Math 8K) is a high-quality dataset of 8.5K linguistically diverse grade school math word problems created by human problem writers. The dataset is specifically designed to evaluate and improve the multi-step mathematical reasoning capabilities of language models.\n\n## Task Description\n\n- **Task Type**: Mathematical Word Problem Solving\n- **Input**: Natural language math word problem\n- **Output**: Numerical answer derived through step-by-step reasoning\n- **Difficulty**: Grade school level (2-8 reasoning steps required)\n\n## Key Features\n\n- Problems require basic arithmetic operations (addition, subtraction, multiplication, division)\n- Solutions involve 2 to 8 sequential reasoning steps\n- High linguistic diversity in problem formulations\n- Human-written problems ensuring natural language quality\n- Clear numerical answers for objective evaluation\n\n## Evaluation Notes\n\n- Default configuration uses **4-shot** examples with Chain-of-Thought (CoT) prompting\n- Answers should be formatted within `\\boxed{}` for proper extraction\n- The metric extracts numerical values for accuracy comparison\n- Supports both zero-shot and few-shot evaluation modes\n",
+            "paper_url": "https://arxiv.org/abs/2110.14168",
+            "data_statistics": null,
+            "sample_example": null,
+            "tags": [
+                "Math",
+                "Reasoning"
+            ],
+            "filters": null,
+            "metric_list": [
+                {
+                    "acc": {
+                        "numeric": true
+                    }
+                }
+            ],
+            "aggregation": "mean",
+            "shuffle": false,
+            "shuffle_choices": false,
+            "force_redownload": false,
+            "review_timeout": null,
+            "extra_params": {},
+            "sandbox_config": {},
+            "max_image_bytes": null
+        }
+    },
+    "dataset_dir": "/home/pese/qiuyu/intel-accel-for-llm-1030/tests/kvshrink_mamba_hit_dev/gsm8k-datasets",
+    "dataset_hub": "modelscope",
+    "repeats": 1,
+    "eval_type": "openai_api",
+    "eval_backend": "Native",
+    "eval_config": null,
+    "limit": 200,
+    "eval_batch_size": 50,
+    "use_cache": null,
+    "rerun_review": false,
+    "work_dir": "/home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/results/gsm8k_pr_67ba8cf_20261214_053332/Qwen3.8-27B/pass2/20261214_054013",
+    "no_timestamp": false,
+    "enable_progress_tracker": false,
+    "ignore_errors": false,
+    "debug": false,
+    "seed": 42,
+    "api_url": "http://127.0.0.1:8320/v1",
+    "api_key": "**********",
+    "timeout": null,
+    "stream": null,
+    "judge_strategy": "auto",
+    "judge_worker_num": 1,
+    "judge_model_args": {},
+    "analysis_report": false,
+    "collect_perf": true,
+    "sandbox": {
+        "enabled": false,
+        "engine": "docker",
+        "default_config": {},
+        "manager_config": {},
+        "pool_size": null
+    },
+    "use_sandbox": false,
+    "sandbox_type": "docker",
+    "sandbox_manager_config": {},
+    "agent_config": null,
+    "evalscope_version": "1.9.1",
+    "model": "/media/model-space/Qwen3.8-27B",
+    "generation_config": {
+        "batch_size": 50,
+        "max_tokens": 2048,
+        "temperature": 0.0,
+        "extra_body": {
+            "chat_template_kwargs": {
+                "enable_thinking": false
+            }
+        }
+    }
+}[0m
+Running[eval]:   0%|          | 0/1 [00:00<?, ?benchmark/s]                                                           2026-12-14 05:40:13 - evalscope - [32mINFO[0m: Start loading benchmark dataset: gsm8k[0m
+Running[eval]:   0%|          | 0/1 [00:00<?, ?benchmark/s]
+Processing records:   0%|          | 0/200 [00:00<?, ?it/s][AProcessing records: 100%|██████████| 200/200 [00:00<00:00, 337705.64it/s]
+
+Processing records:   0%|          | 0/26 [00:00<?, ?it/s][AProcessing records: 100%|██████████| 26/26 [00:00<00:00, 247283.23it/s]
+                                                           2026-12-14 05:40:13 - evalscope - [33mWARNING[0m: gsm8k: 200 samples to evaluate (1 subset, --limit=200 per subset). Remove `--limit` for a formal evaluation.[0m
+Running[eval]:   0%|          | 0/1 [00:00<?, ?benchmark/s]                                                           2026-12-14 05:40:13 - evalscope - [32mINFO[0m: Subsets of gsm8k: ['main'][0m
+Running[eval]:   0%|          | 0/1 [00:00<?, ?benchmark/s]
+Evaluating[gsm8k]:   0%|          | 0/200 [00:00<?, ?it/s][A                                                           
+                                                          [A2026-12-14 05:40:13 - evalscope - [32mINFO[0m: Loading model for prediction...[0m
+Running[eval]:   0%|          | 0/1 [00:00<?, ?benchmark/s]
+Evaluating[gsm8k]:   0%|          | 0/200 [00:00<?, ?it/s][A                                                           
+                                                          [A2026-12-14 05:40:13 - evalscope - [32mINFO[0m: Creating model /media/model-space/Qwen3.8-27B with eval_type=openai_api base_url=http://127.0.0.1:8320/v1, config={'retries': 5, 'retry_interval': 10, 'batch_size': 50, 'max_tokens': 2048, 'temperature': 0.0, 'anthropic_cache_strategy': 'evaluation', 'extra_body': {'chat_template_kwargs': {'enable_thinking': False}}}, model_args={}[0m
+Running[eval]:   0%|          | 0/1 [00:00<?, ?benchmark/s]
+Evaluating[gsm8k]:   0%|          | 0/200 [00:00<?, ?it/s][A                                                           
+                                                          [A2026-12-14 05:40:13 - evalscope - [32mINFO[0m: Model loaded successfully.[0m
+Running[eval]:   0%|          | 0/1 [00:00<?, ?benchmark/s]
+Evaluating[gsm8k]:   0%|          | 0/200 [00:00<?, ?it/s][A
+Evaluating[gsm8k]:   0%|          | 1/200 [00:08<26:34,  8.01s/it][A
+Evaluating[gsm8k]:   1%|          | 2/200 [00:09<12:49,  3.89s/it][A
+Evaluating[gsm8k]:   4%|▍         | 8/200 [00:10<02:30,  1.28it/s][A
+Evaluating[gsm8k]:   8%|▊         | 16/200 [00:12<01:24,  2.19it/s][A
+Evaluating[gsm8k]:  11%|█         | 22/200 [00:13<01:01,  2.92it/s][A
+Evaluating[gsm8k]:  14%|█▎        | 27/200 [00:14<00:51,  3.36it/s][A
+Evaluating[gsm8k]:  16%|█▌        | 32/200 [00:15<00:44,  3.74it/s][A
+Evaluating[gsm8k]:  18%|█▊        | 37/200 [00:16<00:40,  4.05it/s][A
+Evaluating[gsm8k]:  21%|██        | 42/200 [00:18<00:46,  3.40it/s][A
+Evaluating[gsm8k]:  24%|██▍       | 49/200 [00:19<00:35,  4.21it/s][A
+Evaluating[gsm8k]:  28%|██▊       | 55/200 [00:20<00:31,  4.64it/s][A
+Evaluating[gsm8k]:  30%|███       | 61/200 [00:21<00:27,  4.98it/s][A
+Evaluating[gsm8k]:  34%|███▎      | 67/200 [00:23<00:32,  4.13it/s][A
+Evaluating[gsm8k]:  36%|███▌      | 72/200 [00:24<00:29,  4.32it/s][A
+Evaluating[gsm8k]:  38%|███▊      | 77/200 [00:25<00:27,  4.48it/s][A
+Evaluating[gsm8k]:  41%|████      | 82/200 [00:26<00:25,  4.61it/s][A
+Evaluating[gsm8k]:  44%|████▎     | 87/200 [00:27<00:24,  4.71it/s][A
+Evaluating[gsm8k]:  46%|████▌     | 92/200 [00:29<00:28,  3.74it/s][A
+Evaluating[gsm8k]:  49%|████▉     | 98/200 [00:30<00:23,  4.26it/s][A
+Evaluating[gsm8k]:  52%|█████▏    | 103/200 [00:31<00:21,  4.44it/s][A
+Evaluating[gsm8k]:  55%|█████▍    | 109/200 [00:33<00:23,  3.83it/s][A
+Evaluating[gsm8k]:  60%|██████    | 120/200 [00:34<00:14,  5.45it/s][A
+Evaluating[gsm8k]:  64%|██████▎   | 127/200 [00:36<00:15,  4.67it/s][A
+Evaluating[gsm8k]:  66%|██████▋   | 133/200 [00:38<00:16,  4.06it/s][A
+Evaluating[gsm8k]:  69%|██████▉   | 138/200 [00:40<00:17,  3.53it/s][A
+Evaluating[gsm8k]:  72%|███████▏  | 144/200 [00:41<00:13,  4.00it/s][A
+Evaluating[gsm8k]:  74%|███████▍  | 149/200 [00:42<00:12,  4.21it/s][A
+Evaluating[gsm8k]:  77%|███████▋  | 154/200 [00:44<00:12,  3.55it/s][A
+Evaluating[gsm8k]:  80%|████████  | 161/200 [00:45<00:09,  4.29it/s][A
+Evaluating[gsm8k]:  84%|████████▎ | 167/200 [00:46<00:07,  4.69it/s][A
+Evaluating[gsm8k]:  87%|████████▋ | 174/200 [00:47<00:04,  5.26it/s][A
+Evaluating[gsm8k]:  90%|█████████ | 181/200 [00:48<00:03,  5.71it/s][A
+Evaluating[gsm8k]:  94%|█████████▍| 188/200 [00:49<00:01,  6.06it/s][A
+Evaluating[gsm8k]:  98%|█████████▊| 195/200 [00:51<00:01,  4.93it/s][A                                                           
+                                                                    [A2026-12-14 05:41:13 - evalscope - [32mINFO[0m: Evaluating[gsm8k]  98%| 197/200 [Elapsed: 01:00 < Remaining: 00:00,  4.93it/s][0m
+Running[eval]:   0%|          | 0/1 [01:00<?, ?benchmark/s]
+Evaluating[gsm8k]:  98%|█████████▊| 197/200 [01:00<00:00,  4.93it/s][A
+Evaluating[gsm8k]:  99%|█████████▉| 198/200 [01:09<00:00,  4.93it/s][A
+Evaluating[gsm8k]: 100%|█████████▉| 199/200 [01:12<00:01,  1.22s/it][A                                                           
+                                                                    [A2026-12-14 05:41:26 - evalscope - [32mINFO[0m: Evaluating[gsm8k] 100%| 200/200 [Elapsed: 01:13 < Remaining: 00:00,  1.22s/it][0m
+Running[eval]:   0%|          | 0/1 [01:13<?, ?benchmark/s]
+Evaluating[gsm8k]: 100%|██████████| 200/200 [01:13<00:00,  1.22s/it][AEvaluating[gsm8k]: 100%|██████████| 200/200 [01:13<00:00,  2.73it/s]
+                                                           2026-12-14 05:41:26 - evalscope - [32mINFO[0m: gsm8k: predictions complete, aggregating scores...[0m
+Running[eval]:   0%|          | 0/1 [01:13<?, ?benchmark/s]                                                           2026-12-14 05:41:26 - evalscope - [32mINFO[0m: Aggregating scores for subset: main[0m
+Running[eval]:   0%|          | 0/1 [01:13<?, ?benchmark/s]                                                           2026-12-14 05:41:26 - evalscope - [32mINFO[0m: Generating report...[0m
+Running[eval]:   0%|          | 0/1 [01:13<?, ?benchmark/s]                                                           2026-12-14 05:41:26 - evalscope - [32mINFO[0m: 
+gsm8k report table:
+┌─────────────┬───────────┬──────────┬──────────┬───────┬─────────┬─────────┐
+│ Model       │ Dataset   │ Metric   │ Subset   │   Num │   Score │ Cat.0   │
+├─────────────┼───────────┼──────────┼──────────┼───────┼─────────┼─────────┤
+│ Qwen3.8-27B │ gsm8k     │ mean_acc │ main     │   200 │   0.975 │ default │
+└─────────────┴───────────┴──────────┴──────────┴───────┴─────────┴─────────┘ 
+[0m
+Running[eval]:   0%|          | 0/1 [01:13<?, ?benchmark/s]                                                           2026-12-14 05:41:26 - evalscope - [32mINFO[0m: Skipping report analysis (`analysis_report=False`).[0m
+Running[eval]:   0%|          | 0/1 [01:13<?, ?benchmark/s]                                                           2026-12-14 05:41:26 - evalscope - [32mINFO[0m: Dump report to: /home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/results/gsm8k_pr_67ba8cf_20261214_053332/Qwen3.8-27B/pass2/20261214_054013/reports/Qwen3.8-27B/gsm8k.json 
+[0m
+Running[eval]:   0%|          | 0/1 [01:13<?, ?benchmark/s]                                                           2026-12-14 05:41:26 - evalscope - [32mINFO[0m: 
+gsm8k perf table:
+Model        Dataset      Num    Avg Lat  Avg TTFT    Avg TPOT      Avg Thpt    Avg In    Avg Out
+                                     (s)  (ms)        (ms)           (tok/s)       Tok        Tok
+-----------  ---------  -----  ---------  ----------  ----------  ----------  --------  ---------
+Qwen3.8-27B  gsm8k        200    11.5615  -           -                21.01   5450.27    242.945
+[0m
+Running[eval]:   0%|          | 0/1 [01:13<?, ?benchmark/s]                                                           2026-12-14 05:41:26 - evalscope - [32mINFO[0m: Benchmark gsm8k evaluation finished.[0m
+Running[eval]:   0%|          | 0/1 [01:13<?, ?benchmark/s]Running[eval]: 100%|██████████| 1/1 [01:13<00:00, 73.47s/benchmark]                                                                   2026-12-14 05:41:26 - evalscope - [32mINFO[0m: Running[eval] 100%| 1/1 [Elapsed: 01:13 < Remaining: 00:00, 73.47s/benchmark][0m
+Running[eval]: 100%|██████████| 1/1 [01:13<00:00, 73.47s/benchmark]Running[eval]: 100%|██████████| 1/1 [01:13<00:00, 73.47s/benchmark]
+2026-12-14 05:41:26 - evalscope - [32mINFO[0m: Overall report table: 
+┌─────────────┬───────────┬──────────┬──────────┬───────┬─────────┬─────────┐
+│ Model       │ Dataset   │ Metric   │ Subset   │   Num │   Score │ Cat.0   │
+├─────────────┼───────────┼──────────┼──────────┼───────┼─────────┼─────────┤
+│ Qwen3.8-27B │ gsm8k     │ mean_acc │ main     │   200 │   0.975 │ default │
+└─────────────┴───────────┴──────────┴──────────┴───────┴─────────┴─────────┘ 
+[0m
+2026-12-14 05:41:26 - evalscope - [32mINFO[0m: Overall perf table: 
+Model        Dataset      Num    Avg Lat  Avg TTFT    Avg TPOT      Avg Thpt    Avg In    Avg Out
+                                     (s)  (ms)        (ms)           (tok/s)       Tok        Tok
+-----------  ---------  -----  ---------  ----------  ----------  ----------  --------  ---------
+Qwen3.8-27B  gsm8k        200    11.5615  -           -                21.01   5450.27    242.945 
+[0m
+2026-12-14 05:41:27 - evalscope - [32mINFO[0m: HTML report generated: /home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/results/gsm8k_pr_67ba8cf_20261214_053332/Qwen3.8-27B/pass2/20261214_054013/reports/report.html[0m
+2026-12-14 05:41:27 - evalscope - [32mINFO[0m: Finished evaluation for Qwen3.8-27B on ['gsm8k'][0m
+2026-12-14 05:41:27 - evalscope - [32mINFO[0m: Output directory: /home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/results/gsm8k_pr_67ba8cf_20261214_053332/Qwen3.8-27B/pass2/20261214_054013[0m

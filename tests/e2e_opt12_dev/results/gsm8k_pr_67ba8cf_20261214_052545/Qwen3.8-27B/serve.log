@@ -1,0 +1,190 @@
+kernel.numa_balancing = 0
+KVShrink CPU rank 0: GPU=4 PCI=00000000:B8:00.0 NUMA=1 CPUs=64-79
+KVShrink CPU rank 1: GPU=5 PCI=00000000:B9:00.0 NUMA=1 CPUs=80-95
+KVShrink CPU rank 2: GPU=6 PCI=00000000:C8:00.0 NUMA=1 CPUs=96-111
+KVShrink CPU rank 3: GPU=7 PCI=00000000:C9:00.0 NUMA=1 CPUs=112-127
+KVShrink GPU rank 0: index=4 pci=00000000:B8:00.0 numa=1
+KVShrink GPU rank 0: DSA=dsa8 WQ=wq8.0
+KVShrink GPU rank 1: index=5 pci=00000000:B9:00.0 numa=1
+KVShrink GPU rank 1: DSA=dsa10 WQ=wq10.0
+KVShrink GPU rank 2: index=6 pci=00000000:C8:00.0 numa=1
+KVShrink GPU rank 2: DSA=dsa12 WQ=wq12.0
+KVShrink GPU rank 3: index=7 pci=00000000:C9:00.0 numa=1
+KVShrink GPU rank 3: DSA=dsa14 WQ=wq14.0
+OpenMP configuration:
+  rank CPU counts=16,16,16,16
+  IAXL_QAT_INSTANCE_NUM=4
+  IAXL_IAA_INSTANCE_NUM=4
+  IAXL_CPU_ZIP_THREADS=0
+  IAXL_RESERVED_CPU_NUM=4
+  IAXL_OMP_THREAD_NUM=8
+  IAXL_USE_OMP=1
+Process dsa_rank1:
+Process dsa_rank2:
+Process dsa_rank0:
+Process dsa_rank3:
+Traceback (most recent call last):
+Traceback (most recent call last):
+Traceback (most recent call last):
+  File "/usr/lib/python3.12/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "/usr/lib/python3.12/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/pese/qiuyu/iaxl_kvstore_hotpot/tools/accel_auto_config.py", line 306, in dsa_worker
+    times_queue.put(timer.measure(direction, block_kb))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/pese/qiuyu/iaxl_kvstore_hotpot/tools/accel_auto_config.py", line 269, in measure
+    copier = SliceCopier(host_blocks, 0, gpu_order, out=gpu_blocks)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/pese/qiuyu/iaxl_kvstore_hotpot/iaxl/tensor_ops.py", line 61, in __init__
+    _iqt.register_kv_pool_gpu(self._gpu_name, gpu, dim)
+TypeError: register_kv_pool_gpu(): incompatible function arguments. The following argument types are supported:
+    1. (name: str, tensor: torch.Tensor) -> iaxl.torch_ext.KVPool
+
+Invoked with: 'slice.gpu.0x72bd24000000', tensor([[0, 0, 0,  ..., 0, 0, 0],
+        [0, 0, 0,  ..., 0, 0, 0],
+        [0, 0, 0,  ..., 0, 0, 0],
+        ...,
+        [0, 0, 0,  ..., 0, 0, 0],
+        [0, 0, 0,  ..., 0, 0, 0],
+        [0, 0, 0,  ..., 0, 0, 0]], device='cuda:0', dtype=torch.int16), 0
+Traceback (most recent call last):
+  File "/usr/lib/python3.12/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "/usr/lib/python3.12/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/pese/qiuyu/iaxl_kvstore_hotpot/tools/accel_auto_config.py", line 306, in dsa_worker
+    times_queue.put(timer.measure(direction, block_kb))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/pese/qiuyu/iaxl_kvstore_hotpot/tools/accel_auto_config.py", line 269, in measure
+    copier = SliceCopier(host_blocks, 0, gpu_order, out=gpu_blocks)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "/home/pese/qiuyu/iaxl_kvstore_hotpot/iaxl/tensor_ops.py", line 61, in __init__
+    _iqt.register_kv_pool_gpu(self._gpu_name, gpu, dim)
+  File "/usr/lib/python3.12/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/pese/qiuyu/iaxl_kvstore_hotpot/tools/accel_auto_config.py", line 306, in dsa_worker
+    times_queue.put(timer.measure(direction, block_kb))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/pese/qiuyu/iaxl_kvstore_hotpot/tools/accel_auto_config.py", line 269, in measure
+    copier = SliceCopier(host_blocks, 0, gpu_order, out=gpu_blocks)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/pese/qiuyu/iaxl_kvstore_hotpot/iaxl/tensor_ops.py", line 61, in __init__
+    _iqt.register_kv_pool_gpu(self._gpu_name, gpu, dim)
+TypeError: register_kv_pool_gpu(): incompatible function arguments. The following argument types are supported:
+    1. (name: str, tensor: torch.Tensor) -> iaxl.torch_ext.KVPool
+
+Invoked with: 'slice.gpu.0x72bd24000000', tensor([[0, 0, 0,  ..., 0, 0, 0],
+        [0, 0, 0,  ..., 0, 0, 0],
+        [0, 0, 0,  ..., 0, 0, 0],
+        ...,
+        [0, 0, 0,  ..., 0, 0, 0],
+        [0, 0, 0,  ..., 0, 0, 0],
+        [0, 0, 0,  ..., 0, 0, 0]], device='cuda:0', dtype=torch.int16), 0
+TypeError: register_kv_pool_gpu(): incompatible function arguments. The following argument types are supported:
+    1. (name: str, tensor: torch.Tensor) -> iaxl.torch_ext.KVPool
+
+Invoked with: 'slice.gpu.0x72bd24000000', tensor([[0, 0, 0,  ..., 0, 0, 0],
+        [0, 0, 0,  ..., 0, 0, 0],
+        [0, 0, 0,  ..., 0, 0, 0],
+        ...,
+        [0, 0, 0,  ..., 0, 0, 0],
+        [0, 0, 0,  ..., 0, 0, 0],
+        [0, 0, 0,  ..., 0, 0, 0]], device='cuda:0', dtype=torch.int16), 0
+  File "/usr/lib/python3.12/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "/usr/lib/python3.12/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/pese/qiuyu/iaxl_kvstore_hotpot/tools/accel_auto_config.py", line 306, in dsa_worker
+    times_queue.put(timer.measure(direction, block_kb))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/pese/qiuyu/iaxl_kvstore_hotpot/tools/accel_auto_config.py", line 269, in measure
+    copier = SliceCopier(host_blocks, 0, gpu_order, out=gpu_blocks)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/pese/qiuyu/iaxl_kvstore_hotpot/iaxl/tensor_ops.py", line 61, in __init__
+    _iqt.register_kv_pool_gpu(self._gpu_name, gpu, dim)
+TypeError: register_kv_pool_gpu(): incompatible function arguments. The following argument types are supported:
+    1. (name: str, tensor: torch.Tensor) -> iaxl.torch_ext.KVPool
+
+Invoked with: 'slice.gpu.0x72bd24000000', tensor([[0, 0, 0,  ..., 0, 0, 0],
+        [0, 0, 0,  ..., 0, 0, 0],
+        [0, 0, 0,  ..., 0, 0, 0],
+        ...,
+        [0, 0, 0,  ..., 0, 0, 0],
+        [0, 0, 0,  ..., 0, 0, 0],
+        [0, 0, 0,  ..., 0, 0, 0]], device='cuda:0', dtype=torch.int16), 0
+[accel_auto_config] failed: dsa_rank0 exited with code 1
+INFO 12-14 05:29:07 [vllm_patch.py:113] Mamba align patch registered: MambaModelConfig.verify_and_update_config, VllmConfig.validate_mamba_block_size
+(APIServer pid=2353339) INFO 12-14 05:29:07 [api_utils.py:347] 
+(APIServer pid=2353339) INFO 12-14 05:29:07 [api_utils.py:347]        █     █     █▄   ▄█
+(APIServer pid=2353339) INFO 12-14 05:29:07 [api_utils.py:347]  ▄▄ ▄█ █     █     █ ▀▄▀ █  version 0.29.0
+(APIServer pid=2353339) INFO 12-14 05:29:07 [api_utils.py:347]   █▄█▀ █     █     █     █  model   /media/model-space/Qwen3.8-27B
+(APIServer pid=2353339) INFO 12-14 05:29:07 [api_utils.py:347]    ▀▀  ▀▀▀▀▀ ▀▀▀▀▀ ▀     ▀
+(APIServer pid=2353339) INFO 12-14 05:29:07 [api_utils.py:347] 
+(APIServer pid=2353339) INFO 12-14 05:29:07 [api_utils.py:286] non-default args: {'model_tag': '/media/model-space/Qwen3.8-27B', 'port': 8320, 'model': '/media/model-space/Qwen3.8-27B', 'trust_remote_code': True, 'max_model_len': 32765, 'tensor_parallel_size': 4, 'gpu_memory_utilization': 0.8, 'enable_prefix_caching': False, 'kv_transfer_config': KVTransferConfig(kv_connector='KVShrinkConnector', engine_id='4e98fece-a08b-4876-959d-57d8617e62a7', kv_buffer_device='cuda', kv_buffer_size=1000000000.0, kv_role='kv_both', kv_rank=None, kv_parallel_size=1, kv_ip='127.0.0.1', kv_port=14579, kv_connector_extra_config={}, kv_connector_module_path='kvshrink.kvshrink_connector', enable_permute_local_kv=False, kv_load_failure_policy='fail')}
+(APIServer pid=2353339) Traceback (most recent call last):
+(APIServer pid=2353339)   File "/usr/local/lib/python3.12/dist-packages/transformers/utils/hub.py", line 438, in cached_files
+(APIServer pid=2353339)     hf_hub_download(
+(APIServer pid=2353339)   File "/usr/local/lib/python3.12/dist-packages/huggingface_hub/utils/_validators.py", line 84, in _inner_fn
+(APIServer pid=2353339)     validate_repo_id(arg_value)
+(APIServer pid=2353339)   File "/usr/local/lib/python3.12/dist-packages/huggingface_hub/utils/_validators.py", line 132, in validate_repo_id
+(APIServer pid=2353339)     raise HFValidationError(
+(APIServer pid=2353339) huggingface_hub.errors.HFValidationError: Repo id must be in the form 'repo_name' or 'namespace/repo_name': '/media/model-space/Qwen3.8-27B'. Use `repo_type` argument if needed.
+(APIServer pid=2353339) 
+(APIServer pid=2353339) The above exception was the direct cause of the following exception:
+(APIServer pid=2353339) 
+(APIServer pid=2353339) Traceback (most recent call last):
+(APIServer pid=2353339)   File "/usr/local/bin/vllm", line 10, in <module>
+(APIServer pid=2353339)     sys.exit(main())
+(APIServer pid=2353339)              ^^^^^^
+(APIServer pid=2353339)   File "/usr/local/lib/python3.12/dist-packages/vllm/entrypoints/cli/main.py", line 97, in main
+(APIServer pid=2353339)     args.dispatch_function(args)
+(APIServer pid=2353339)   File "/usr/local/lib/python3.12/dist-packages/vllm/entrypoints/cli/serve.py", line 153, in cmd
+(APIServer pid=2353339)     uvloop.run(run_server(args))
+(APIServer pid=2353339)   File "/usr/local/lib/python3.12/dist-packages/uvloop/__init__.py", line 96, in run
+(APIServer pid=2353339)     return __asyncio.run(
+(APIServer pid=2353339)            ^^^^^^^^^^^^^^
+(APIServer pid=2353339)   File "/usr/lib/python3.12/asyncio/runners.py", line 194, in run
+(APIServer pid=2353339)     return runner.run(main)
+(APIServer pid=2353339)            ^^^^^^^^^^^^^^^^
+(APIServer pid=2353339)   File "/usr/lib/python3.12/asyncio/runners.py", line 118, in run
+(APIServer pid=2353339)     return self._loop.run_until_complete(task)
+(APIServer pid=2353339)            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+(APIServer pid=2353339)   File "uvloop/loop.pyx", line 1518, in uvloop.loop.Loop.run_until_complete
+(APIServer pid=2353339)   File "/usr/local/lib/python3.12/dist-packages/uvloop/__init__.py", line 48, in wrapper
+(APIServer pid=2353339)     return await main
+(APIServer pid=2353339)            ^^^^^^^^^^
+(APIServer pid=2353339)   File "/usr/local/lib/python3.12/dist-packages/vllm/entrypoints/launchers/api_server/entry.py", line 176, in run_server
+(APIServer pid=2353339)     await run_server_worker(listen_address, sock, args, **uvicorn_kwargs)
+(APIServer pid=2353339)   File "/usr/local/lib/python3.12/dist-packages/vllm/entrypoints/launchers/api_server/entry.py", line 190, in run_server_worker
+(APIServer pid=2353339)     async with build_async_engine_client(
+(APIServer pid=2353339)   File "/usr/lib/python3.12/contextlib.py", line 210, in __aenter__
+(APIServer pid=2353339)     return await anext(self.gen)
+(APIServer pid=2353339)            ^^^^^^^^^^^^^^^^^^^^^
+(APIServer pid=2353339)   File "/usr/local/lib/python3.12/dist-packages/vllm/entrypoints/launchers/api_server/entry.py", line 58, in build_async_engine_client
+(APIServer pid=2353339)     async with build_async_engine_client_from_engine_args(
+(APIServer pid=2353339)   File "/usr/lib/python3.12/contextlib.py", line 210, in __aenter__
+(APIServer pid=2353339)     return await anext(self.gen)
+(APIServer pid=2353339)            ^^^^^^^^^^^^^^^^^^^^^
+(APIServer pid=2353339)   File "/usr/local/lib/python3.12/dist-packages/vllm/entrypoints/launchers/api_server/entry.py", line 82, in build_async_engine_client_from_engine_args
+(APIServer pid=2353339)     vllm_config = engine_args.create_engine_config(usage_context=usage_context)
+(APIServer pid=2353339)                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+(APIServer pid=2353339)   File "/usr/local/lib/python3.12/dist-packages/vllm/engine/arg_utils.py", line 2043, in create_engine_config
+(APIServer pid=2353339)     maybe_override_with_speculators(
+(APIServer pid=2353339)   File "/usr/local/lib/python3.12/dist-packages/vllm/transformers_utils/config.py", line 655, in maybe_override_with_speculators
+(APIServer pid=2353339)     config_dict, _ = PretrainedConfig.get_config_dict(
+(APIServer pid=2353339)                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+(APIServer pid=2353339)   File "/usr/local/lib/python3.12/dist-packages/transformers/configuration_utils.py", line 747, in get_config_dict
+(APIServer pid=2353339)     config_dict, kwargs = cls._get_config_dict(pretrained_model_name_or_path, **kwargs)
+(APIServer pid=2353339)                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+(APIServer pid=2353339)   File "/usr/local/lib/python3.12/dist-packages/transformers/configuration_utils.py", line 802, in _get_config_dict
+(APIServer pid=2353339)     resolved_config_file = cached_file(
+(APIServer pid=2353339)                            ^^^^^^^^^^^^
+(APIServer pid=2353339)   File "/usr/local/lib/python3.12/dist-packages/transformers/utils/hub.py", line 294, in cached_file
+(APIServer pid=2353339)     file = cached_files(path_or_repo_id=path_or_repo_id, filenames=[filename], **kwargs)
+(APIServer pid=2353339)            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+(APIServer pid=2353339)   File "/usr/local/lib/python3.12/dist-packages/transformers/utils/hub.py", line 496, in cached_files
+(APIServer pid=2353339)     raise OSError(f"{e}") from e
+(APIServer pid=2353339) OSError: Repo id must be in the form 'repo_name' or 'namespace/repo_name': '/media/model-space/Qwen3.8-27B'. Use `repo_type` argument if needed.

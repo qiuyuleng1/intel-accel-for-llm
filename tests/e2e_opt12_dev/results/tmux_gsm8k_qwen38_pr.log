@@ -1,0 +1,70 @@
+[2026-12-14 05:33:32] === GSM8K PR Accuracy Verification ===
+[2026-12-14 05:33:32] branch=perf/kvstore-opt12-dev head=67ba8cf93ad8688dce6fb7ecc0124476758995dc
+67ba8cf perf(kv_pool,kvflow,kvshrink): batch put lookup, add Record.has_and_touch, and streamline staging wait
+6371aee perf(kv_pool,kvflow): batch unzip submission and cache Mem group lookup per request
+b10198b kv_pool: one staging pool per page geometry, and a CPU build that runs (#73)
+[2026-12-14 05:33:32] GPUS=4,5,6,7 TP_SIZE=4 QAT_DEVICES=4|5|6|7 PORT=8320 RESULTS_DIR=/home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/results/gsm8k_pr_67ba8cf_20261214_053332
+[2026-12-14 05:33:32] =========================================
+[2026-12-14 05:33:32] === Model: Qwen3.8-27B (block_size=auto) ===
+[2026-12-14 05:33:32] =========================================
+[2026-12-14 05:33:32] Starting vLLM model=/media/model-space/Qwen3.8-27B block_size=auto GPUS=4,5,6,7 TP=4 port=8320
+[2026-12-14 05:38:51] vLLM ready after 310s (host pid 2357650)
+[2026-12-14 05:38:51] [Qwen3.8-27B] detected kvshrink block_size=784
+[2026-12-14 05:38:51] [Qwen3.8-27B] pass1: gsm8k limit=200 parallel=50
+[2026-12-14 05:40:12] [Qwen3.8-27B] pass1: exit=0 connector_lines=200 "score": 0.975
+[2026-12-14 05:40:12] [Qwen3.8-27B] pass2: gsm8k limit=200 parallel=50
+[2026-12-14 05:41:29] [Qwen3.8-27B] pass2: exit=0 connector_lines=200 "score": 0.975
+[2026-12-14 05:41:29] Stopping vLLM on port 8320 (host pid 2357650)
+[2026-12-14 05:41:39] GPU 4,5,6,7 max memory used: 0 MiB
+[2026-12-14 05:41:39] [Qwen3.8-27B] comparing pass1 vs pass2...
+{
+  "questions": 200,
+  "prompt_tokens_min_mean_median_max": [
+    5413,
+    5450.3,
+    5445.5,
+    5523
+  ],
+  "block_size": 784,
+  "pass1": {
+    "accuracy": 0.975,
+    "correct": 195,
+    "garbled_outputs": 0,
+    "thinking_outputs": 0,
+    "loaded_breakdown": {
+      "whole_prompt": 184,
+      "partial": 15,
+      "none": 1,
+      "no_log_line": 0
+    },
+    "loaded_tokens_min_mean_median_max": [
+      0,
+      4680.5,
+      4704.0,
+      4704
+    ]
+  },
+  "pass2": {
+    "accuracy": 0.975,
+    "correct": 195,
+    "garbled_outputs": 0,
+    "thinking_outputs": 0,
+    "loaded_breakdown": {
+      "whole_prompt": 200,
+      "partial": 0,
+      "none": 0,
+      "no_log_line": 0
+    },
+    "loaded_tokens_min_mean_median_max": [
+      4704,
+      4762.8,
+      4704.0,
+      5488
+    ]
+  },
+  "correct_in_pass1_wrong_in_pass2": [],
+  "wrong_in_pass1_correct_in_pass2": [],
+  "byte_identical_outputs": 139
+}
+[2026-12-14 05:41:39] === GSM8K_PR_ALL_DONE exit=0 results_dir=/home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/results/gsm8k_pr_67ba8cf_20261214_053332 ===
+[2026-12-14 05:41:39] GPU 4,5,6,7 max memory used: 0 MiB

@@ -1,0 +1,108 @@
+[2026-12-14 05:25:45] === GSM8K PR Accuracy Verification ===
+[2026-12-14 05:25:45] branch=perf/kvstore-opt12-dev head=67ba8cf93ad8688dce6fb7ecc0124476758995dc
+67ba8cf perf(kv_pool,kvflow,kvshrink): batch put lookup, add Record.has_and_touch, and streamline staging wait
+6371aee perf(kv_pool,kvflow): batch unzip submission and cache Mem group lookup per request
+b10198b kv_pool: one staging pool per page geometry, and a CPU build that runs (#73)
+[2026-12-14 05:25:45] GPUS=4,5,6,7 TP_SIZE=4 QAT_DEVICES=4|5|6|7 PORT=8320 RESULTS_DIR=/home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/results/gsm8k_pr_67ba8cf_20261214_052545
+[2026-12-14 05:25:45] =========================================
+[2026-12-14 05:25:45] === Model: Qwen3-32B (block_size=16) ===
+[2026-12-14 05:25:45] =========================================
+[2026-12-14 05:25:46] Starting vLLM model=/media/model-space/Qwen3-32B block_size=16 GPUS=4,5,6,7 TP=4 port=8320
+[2026-12-14 05:27:37] vLLM ready after 105s (host pid 2346711)
+[2026-12-14 05:27:37] [Qwen3-32B] detected kvshrink block_size=16
+[2026-12-14 05:27:37] [Qwen3-32B] pass1: gsm8k limit=200 parallel=50
+[2026-12-14 05:28:12] [Qwen3-32B] pass1: exit=0 connector_lines=200 "score": 0.975
+[2026-12-14 05:28:12] [Qwen3-32B] pass2: gsm8k limit=200 parallel=50
+[2026-12-14 05:28:44] [Qwen3-32B] pass2: exit=0 connector_lines=200 "score": 0.97
+[2026-12-14 05:28:44] Stopping vLLM on port 8320 (host pid 2346711)
+[2026-12-14 05:28:54] GPU 4,5,6,7 max memory used: 0 MiB
+[2026-12-14 05:28:54] [Qwen3-32B] comparing pass1 vs pass2...
+{
+  "questions": 200,
+  "prompt_tokens_min_mean_median_max": [
+    628,
+    665.4,
+    660.5,
+    738
+  ],
+  "block_size": 16,
+  "pass1": {
+    "accuracy": 0.975,
+    "correct": 195,
+    "garbled_outputs": 0,
+    "thinking_outputs": 0,
+    "loaded_breakdown": {
+      "whole_prompt": 0,
+      "partial": 199,
+      "none": 1,
+      "no_log_line": 0
+    },
+    "loaded_tokens_min_mean_median_max": [
+      0,
+      573.1,
+      576.0,
+      576
+    ]
+  },
+  "pass2": {
+    "accuracy": 0.97,
+    "correct": 194,
+    "garbled_outputs": 0,
+    "thinking_outputs": 0,
+    "loaded_breakdown": {
+      "whole_prompt": 200,
+      "partial": 0,
+      "none": 0,
+      "no_log_line": 0
+    },
+    "loaded_tokens_min_mean_median_max": [
+      624,
+      657.0,
+      656.0,
+      736
+    ]
+  },
+  "correct_in_pass1_wrong_in_pass2": [
+    125
+  ],
+  "wrong_in_pass1_correct_in_pass2": [],
+  "byte_identical_outputs": 125
+}
+[2026-12-14 05:28:54] =========================================
+[2026-12-14 05:28:54] === Model: Qwen3.8-27B (block_size=auto) ===
+[2026-12-14 05:28:54] =========================================
+[2026-12-14 05:28:54] Starting vLLM model=/media/model-space/Qwen3.8-27B block_size=auto GPUS=4,5,6,7 TP=4 port=8320
+[2026-12-14 05:29:09] ERROR: vLLM exited during startup after 10s; tail of /home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/results/gsm8k_pr_67ba8cf_20261214_052545/Qwen3.8-27B/serve.log:
+(APIServer pid=2353339)   File "/usr/local/lib/python3.12/dist-packages/vllm/entrypoints/launchers/api_server/entry.py", line 190, in run_server_worker
+(APIServer pid=2353339)     async with build_async_engine_client(
+(APIServer pid=2353339)   File "/usr/lib/python3.12/contextlib.py", line 210, in __aenter__
+(APIServer pid=2353339)     return await anext(self.gen)
+(APIServer pid=2353339)            ^^^^^^^^^^^^^^^^^^^^^
+(APIServer pid=2353339)   File "/usr/local/lib/python3.12/dist-packages/vllm/entrypoints/launchers/api_server/entry.py", line 58, in build_async_engine_client
+(APIServer pid=2353339)     async with build_async_engine_client_from_engine_args(
+(APIServer pid=2353339)   File "/usr/lib/python3.12/contextlib.py", line 210, in __aenter__
+(APIServer pid=2353339)     return await anext(self.gen)
+(APIServer pid=2353339)            ^^^^^^^^^^^^^^^^^^^^^
+(APIServer pid=2353339)   File "/usr/local/lib/python3.12/dist-packages/vllm/entrypoints/launchers/api_server/entry.py", line 82, in build_async_engine_client_from_engine_args
+(APIServer pid=2353339)     vllm_config = engine_args.create_engine_config(usage_context=usage_context)
+(APIServer pid=2353339)                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+(APIServer pid=2353339)   File "/usr/local/lib/python3.12/dist-packages/vllm/engine/arg_utils.py", line 2043, in create_engine_config
+(APIServer pid=2353339)     maybe_override_with_speculators(
+(APIServer pid=2353339)   File "/usr/local/lib/python3.12/dist-packages/vllm/transformers_utils/config.py", line 655, in maybe_override_with_speculators
+(APIServer pid=2353339)     config_dict, _ = PretrainedConfig.get_config_dict(
+(APIServer pid=2353339)                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+(APIServer pid=2353339)   File "/usr/local/lib/python3.12/dist-packages/transformers/configuration_utils.py", line 747, in get_config_dict
+(APIServer pid=2353339)     config_dict, kwargs = cls._get_config_dict(pretrained_model_name_or_path, **kwargs)
+(APIServer pid=2353339)                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+(APIServer pid=2353339)   File "/usr/local/lib/python3.12/dist-packages/transformers/configuration_utils.py", line 802, in _get_config_dict
+(APIServer pid=2353339)     resolved_config_file = cached_file(
+(APIServer pid=2353339)                            ^^^^^^^^^^^^
+(APIServer pid=2353339)   File "/usr/local/lib/python3.12/dist-packages/transformers/utils/hub.py", line 294, in cached_file
+(APIServer pid=2353339)     file = cached_files(path_or_repo_id=path_or_repo_id, filenames=[filename], **kwargs)
+(APIServer pid=2353339)            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+(APIServer pid=2353339)   File "/usr/local/lib/python3.12/dist-packages/transformers/utils/hub.py", line 496, in cached_files
+(APIServer pid=2353339)     raise OSError(f"{e}") from e
+(APIServer pid=2353339) OSError: Repo id must be in the form 'repo_name' or 'namespace/repo_name': '/media/model-space/Qwen3.8-27B'. Use `repo_type` argument if needed.
+[2026-12-14 05:29:09] GPU 4,5,6,7 max memory used: 0 MiB
+[2026-12-14 05:29:09] === GSM8K_PR_ALL_DONE exit=1 results_dir=/home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/results/gsm8k_pr_67ba8cf_20261214_052545 ===
+[2026-12-14 05:29:10] GPU 4,5,6,7 max memory used: 0 MiB

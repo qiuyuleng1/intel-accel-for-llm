@@ -1,0 +1,66 @@
+===========================================================
+Qwen3-32B benchmark  configs=[kvshrink-baseline]
+  MODEL=/media/model-space/Qwen3-32B TP_SIZE=8 CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7
+  input_len:concurrencies=[32000:1,32] output_len=128 MAX_MODEL_LEN=40960 BLOCK_SIZE=16
+  num_prompts=by concurrency [1:10 32:192] warmups=5 prewarm=largest concurrency*2 at hit 100 (vllm-wo-prefix: none)
+  IAXL_DDR_POOL_TOTAL_SIZE_GB=320 IAXL_SCRATCH_POOL_SIZE_GB=48
+  IAXL_KV_COMPRESSION=1 IAXL_QAT_ZIP_ENABLE=1 IAXL_IAA_ZIP_ENABLE=1 IAXL_CPU_ZIP_ENABLE=0 IAXL_DSA_GD_ENABLE=1
+  LMCACHE_CHUNK_SIZE=400 LMCACHE_L1_SIZE_GB=80
+  results -> /home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/results/Qwen3-32B_tp8_32k_qat_iaa_dsa_20261211_073334
+===========================================================
+
+### kvshrink-baseline serve=examples/kvshrink-vllm-serve.sh BASELINE= MAX_MODEL_LEN=40960 hit_rates=[80 100]
+    serve pid=1502029 log=/home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/results/Qwen3-32B_tp8_32k_qat_iaa_dsa_20261211_073334/kvshrink-baseline/serve.log
+    serve ready after 225s
+    [hit_check] cold_matched=[0] hit_matched=[7072] has_answer=True has_garble=False
+    block_size=16 kv_cache_tokens=1841760
+
+## kvshrink-baseline input_len=32000 concurrencies=[1 32]
+    max_concurrency for 32128 tokens per request: 57.33
+    prewarm: hit 100, 64 prompts, concurrency 32
+--- kvshrink-baseline_tp8_in32000_con1_hit80 prompts=10 seed=10081
+    kvshrink-baseline,8,32000,128,1,80,10,10081,16,57.33,10,33.968,0.294,37.683,9458.317,1168.704,1268.211,1270.633,17.542,17.536,17.581,0,0,0,390320,15,14,27880,0.88,2.88,40.00,1.359,0,0,0,0,0,0,0,0.0,0.0
+--- kvshrink-baseline_tp8_in32000_con1_hit100 prompts=10 seed=10101
+    kvshrink-baseline,8,32000,128,1,100,10,10101,16,57.33,10,24.91,0.401,51.386,12897.816,264.702,264.31,266.492,17.528,17.525,17.547,0,0,0,447776,15,14,31984,2.88,3.60,40.00,1.359,0,0,0,0,0,0,0,0.0,0.0
+--- kvshrink-baseline_tp8_in32000_con32_hit80 prompts=192 seed=10112
+    kvshrink-baseline,8,32000,128,32,80,192,10112,16,57.33,192,293.214,0.655,83.816,21037.771,11246.384,9361.888,29053.487,295.548,310.596,357.416,0,0,0,5033904,197,196,25683,3.60,31.72,40.00,1.358,0,0,0,0,0,0,0,0.0,0.0
+--- kvshrink-baseline_tp8_in32000_con32_hit100 prompts=192 seed=10132
+    kvshrink-baseline,8,32000,128,32,100,192,10132,16,57.33,192,65.434,2.934,375.584,94271.612,1196.275,905.506,3610.357,75.736,78.198,81.334,0,0,0,6253264,197,196,31904,31.72,32.44,40.00,1.358,0,0,0,0,0,0,0,0.0,0.0
+    serve stopped after 34s + 15s settle
+
+===========================================================
+Done: /home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/results/Qwen3-32B_tp8_32k_qat_iaa_dsa_20261211_073334/summary.csv
+===========================================================
+===========================================================
+Qwen3-32B benchmark  configs=[kvshrink-opt12]
+  MODEL=/media/model-space/Qwen3-32B TP_SIZE=8 CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7
+  input_len:concurrencies=[32000:1,32] output_len=128 MAX_MODEL_LEN=40960 BLOCK_SIZE=16
+  num_prompts=by concurrency [1:10 32:192] warmups=5 prewarm=largest concurrency*2 at hit 100 (vllm-wo-prefix: none)
+  IAXL_DDR_POOL_TOTAL_SIZE_GB=320 IAXL_SCRATCH_POOL_SIZE_GB=48
+  IAXL_KV_COMPRESSION=1 IAXL_QAT_ZIP_ENABLE=1 IAXL_IAA_ZIP_ENABLE=1 IAXL_CPU_ZIP_ENABLE=0 IAXL_DSA_GD_ENABLE=1
+  LMCACHE_CHUNK_SIZE=400 LMCACHE_L1_SIZE_GB=80
+  results -> /home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/results/Qwen3-32B_tp8_32k_qat_iaa_dsa_20261211_073334
+===========================================================
+
+### kvshrink-opt12 serve=examples/kvshrink-vllm-serve.sh BASELINE= MAX_MODEL_LEN=40960 hit_rates=[80 100]
+    serve pid=1510561 log=/home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/results/Qwen3-32B_tp8_32k_qat_iaa_dsa_20261211_073334/kvshrink-opt12/serve.log
+    serve ready after 105s
+    [hit_check] cold_matched=[0] hit_matched=[7072] has_answer=True has_garble=False
+    block_size=16 kv_cache_tokens=1844320
+
+## kvshrink-opt12 input_len=32000 concurrencies=[1 32]
+    max_concurrency for 32128 tokens per request: 57.41
+    prewarm: hit 100, 64 prompts, concurrency 32
+--- kvshrink-opt12_tp8_in32000_con1_hit80 prompts=10 seed=10081
+    kvshrink-opt12,8,32000,128,1,80,10,10081,16,57.41,10,33.649,0.297,38.04,9548.01,1149.273,1251.268,1254.454,17.444,17.44,17.477,0,0,0,390320,15,14,27880,0.88,2.88,40.00,1.359,0,0,0,0,0,0,0,0.0,0.0
+--- kvshrink-opt12_tp8_in32000_con1_hit100 prompts=10 seed=10101
+    kvshrink-opt12,8,32000,128,1,100,10,10101,16,57.41,10,24.375,0.41,52.514,13180.979,215.985,213.793,226.094,17.49,17.503,17.515,0,0,0,447776,15,14,31984,2.88,3.60,40.00,1.359,0,0,0,0,0,0,0,0.0,0.0
+--- kvshrink-opt12_tp8_in32000_con32_hit80 prompts=192 seed=10112
+    kvshrink-opt12,8,32000,128,32,80,192,10112,16,57.41,192,290.315,0.661,84.653,21247.854,10648.547,9309.468,29279.406,296.386,308.693,356.471,0,0,0,5033904,197,196,25683,3.60,31.72,40.00,1.358,0,0,0,0,0,0,0,0.0,0.0
+--- kvshrink-opt12_tp8_in32000_con32_hit100 prompts=192 seed=10132
+    kvshrink-opt12,8,32000,128,32,100,192,10132,16,57.41,192,58.119,3.304,422.859,106137.658,935.112,696.018,2556.407,68.228,70.149,73.427,0,0,0,6253264,197,196,31904,31.72,32.44,40.00,1.358,0,0,0,0,0,0,0,0.0,0.0
+    serve stopped after 34s + 15s settle
+
+===========================================================
+Done: /home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/results/Qwen3-32B_tp8_32k_qat_iaa_dsa_20261211_073334/summary.csv
+===========================================================

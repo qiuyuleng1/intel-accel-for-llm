@@ -1,0 +1,1770 @@
+diff --git a/iaxl/csrc/include/kv_pool.h b/iaxl/csrc/include/kv_pool.h
+index 7cfc9b5..0619aac 100644
+--- a/iaxl/csrc/include/kv_pool.h
++++ b/iaxl/csrc/include/kv_pool.h
+@@ -239,6 +239,9 @@ class Record {
+ 
+     std::vector<bool> has(const std::string &label, const std::vector<std::string> &chunk_labels);
+ 
++    std::vector<bool> has_and_touch(const std::string &label,
++                                    const std::vector<std::string> &chunk_labels);
++
+     void shutdown();
+ 
+     size_t pending_count() const;
+@@ -322,11 +325,15 @@ class Mem {
+ 
+     struct LookupCache;
+ 
+-    static std::shared_ptr<LookupCache> create_lookup_cache(std::string label,
+-                                                            std::vector<std::string> chunk_ids);
++    std::shared_ptr<LookupCache> create_lookup_cache(std::string label,
++                                                     std::vector<std::string> chunk_ids) const;
+     static const std::string &lookup_cache_label(const LookupCache &lookup_cache);
+     static const std::vector<std::string> &lookup_cache_chunk_ids(const LookupCache &lookup_cache);
+ 
++    void put_cached(LookupCache &lookup_cache, const std::string &tensor_key,
++                    std::vector<char *> &&data_ptrs, const std::vector<size_t> &sizes,
++                    const std::vector<size_t> &unzip_sizes = {});
++
+     // Looks up label:chunk_id:tensor_key for every chunk_id without building full labels.
+     std::vector<std::pair<const char *, size_t>> get(const std::string &label,
+                                                      const std::string &tensor_key,
+diff --git a/iaxl/csrc/kv_pool/mem.cpp b/iaxl/csrc/kv_pool/mem.cpp
+index e321b98..e034c53 100644
+--- a/iaxl/csrc/kv_pool/mem.cpp
++++ b/iaxl/csrc/kv_pool/mem.cpp
+@@ -139,6 +139,7 @@ struct EntryGroup {
+ } // namespace detail
+ 
+ struct Mem::LookupCache {
++    const Mem::Impl *owner = nullptr;
+     std::string label;
+     std::vector<std::string> chunk_ids;
+     std::vector<std::shared_ptr<detail::EntryGroup>> groups;
+@@ -216,6 +217,19 @@ class Mem::Impl {
+         put_unlocked(keys, std::move(data_ptrs), sizes, unzip_sizes);
+     }
+ 
++    void put_cached(Mem::LookupCache &lookup_cache, const std::string &tensor_key,
++                    std::vector<char *> &&data_ptrs, const std::vector<size_t> &sizes,
++                    const std::vector<size_t> &unzip_sizes) {
++        validate_label_component(tensor_key);
++        const size_t n = lookup_cache.chunk_ids.size();
++        IAXL_CHECK(data_ptrs.size() == n && sizes.size() == n,
++                   "Mem::put_cached: data_ptrs and sizes must match chunk_ids length");
++        IAXL_CHECK(unzip_sizes.empty() || unzip_sizes.size() == n,
++                   "Mem::put_cached: unzip sizes must be empty or match chunk_ids length");
++        std::lock_guard<std::mutex> lock(mutex_);
++        put_cached_unlocked(lookup_cache, tensor_key, std::move(data_ptrs), sizes, unzip_sizes);
++    }
++
+     std::vector<std::pair<const char *, size_t>> get(const std::vector<std::string> &keys,
+                                                      bool allow_using_omp) {
+         std::lock_guard<std::mutex> lock(mutex_);
+@@ -295,6 +309,217 @@ class Mem::Impl {
+         }
+     }
+ 
++    void put_cached_unlocked(Mem::LookupCache &lookup_cache, const std::string &tensor_key,
++                             std::vector<char *> &&data_ptrs, const std::vector<size_t> &sizes,
++                             const std::vector<size_t> &unzip_sizes) {
++        IAXL_CHECK(lookup_cache.owner == this,
++                   "Mem::put_cached: LookupCache belongs to a different Mem instance");
++        const std::string &label = lookup_cache.label;
++        const std::vector<std::string> &chunk_ids = lookup_cache.chunk_ids;
++        const size_t n = chunk_ids.size();
++        const double now = detail::now_timestamp();
++        const uint32_t tensor_slot = get_or_create_tensor_slot_unlocked(tensor_key);
++        const bool has_unzip_sizes = !unzip_sizes.empty();
++
++        uint64_t batch_unzip_bytes = 0;
++        uint64_t batch_zip_bytes = 0;
++        uint64_t batch_puts = 0;
++
++        auto free_remaining = [&](size_t start_index) {
++            for (size_t j = start_index; j < n; ++j) {
++                if (data_ptrs[j]) {
++                    free(data_ptrs[j]);
++                    data_ptrs[j] = nullptr;
++                }
++            }
++        };
++
++        auto write_into_existing_group = [&](detail::EntryGroup &group, char *data, size_t size,
++                                             bool touch_lru) {
++            detail::SubEntry &sub = group.get_or_create(tensor_slot);
++            if (sub.data) {
++                current_bytes_ -= sub.size;
++                group.total_entry_bytes -= sub.size;
++                free(sub.data);
++            } else {
++                group.live_entries++;
++                total_entries_++;
++            }
++            sub.data = data;
++            sub.size = size;
++            current_bytes_ += size;
++            group.total_entry_bytes += size;
++            if (touch_lru) {
++                group.last_access = now;
++                lru_remove(&group);
++                lru_push_back(&group);
++            }
++            if (group.is_persisted) {
++                group.is_persisted = false;
++                unpersisted_push_back(&group);
++            }
++        };
++
++        auto insert_new_group = [&](std::string_view group_key_sv, char *data, size_t size) {
++            decltype(cache_.begin()) new_it;
++            try {
++                auto new_group = std::make_shared<detail::EntryGroup>();
++                const size_t configured_reserve =
++                    envs.IAXL_CACHE_CACHEGROUP_SIZE > 0
++                        ? static_cast<size_t>(envs.IAXL_CACHE_CACHEGROUP_SIZE)
++                        : 0;
++                const size_t reserve_entries =
++                    std::max(configured_reserve, slot_to_tensor_key_.size());
++                if (reserve_entries > 0)
++                    new_group->entries.reserve(reserve_entries);
++                auto [it2, inserted] =
++                    cache_.emplace(std::string(group_key_sv), std::move(new_group));
++                new_it = it2;
++            } catch (const std::bad_alloc &) {
++                free(data);
++                throw std::runtime_error(
++                    "[Mem] failed to allocate new cache group '" + std::string(group_key_sv) +
++                    "'. DDR pool usage: " + std::to_string(current_bytes_ / (1024 * 1024)) +
++                    " MB / " + std::to_string(capacity_bytes_ / (1024 * 1024)) + " MB capacity, " +
++                    std::to_string(cache_.size()) +
++                    " groups. System memory exhausted. "
++                    "Increase IAXL_DDR_POOL_SIZE_GB or enable cache eviction.");
++            }
++            detail::EntryGroup &group = *new_it->second;
++            group.group_key_ptr = &new_it->first;
++            detail::SubEntry &sub = group.get_or_create(tensor_slot);
++            sub.data = data;
++            sub.size = size;
++            group.live_entries = 1;
++            group.total_entry_bytes = size;
++            group.created_at = now;
++            group.last_access = now;
++            group.is_persisted = false;
++
++            current_bytes_ += size;
++            total_entries_++;
++
++            lru_push_back(&group);
++            unpersisted_push_back(&group);
++
++            if (cache_.size() > (size_t)envs.IAXL_CACHE_CACHEGROUP_NUM) {
++                fprintf(stderr,
++                        "[Mem] WARN: cache groups (%zu) "
++                        "exceeded reserve (%zu), rehash triggered\n",
++                        cache_.size(), (size_t)envs.IAXL_CACHE_CACHEGROUP_NUM);
++            }
++            return new_it->second;
++        };
++
++        std::string group_key;
++        size_t prefix = 0;
++
++        if (!lookup_cache.resolved) {
++            lookup_cache.groups.resize(n);
++            group_key = label + LABEL_SEP;
++            prefix = group_key.size();
++
++            for (size_t i = 0; i < n; ++i) {
++                char *data = data_ptrs[i];
++                const size_t size = sizes[i];
++                if (!data) {
++                    free_remaining(i + 1);
++                    throw std::runtime_error(
++                        "[Mem] memory allocation failed for '" +
++                        make_chunk_label(label, tensor_key, chunk_ids[i]) + "' (" +
++                        std::to_string(size) + " bytes). DDR pool usage: " +
++                        std::to_string(current_bytes_ / (1024 * 1024)) + " MB / " +
++                        std::to_string(capacity_bytes_ / (1024 * 1024)) +
++                        " MB capacity. Increase IAXL_DDR_POOL_SIZE_GB or enable cache eviction.");
++                }
++                data_ptrs[i] = nullptr;
++
++                if (has_unzip_sizes && unzip_sizes[i] > 0) {
++                    batch_unzip_bytes += unzip_sizes[i];
++                    batch_zip_bytes += size;
++                }
++
++                group_key.resize(prefix);
++                group_key.append(chunk_ids[i]);
++                auto it = cache_.find(group_key);
++                if (it != cache_.end()) {
++                    write_into_existing_group(*it->second, data, size, true);
++                    lookup_cache.groups[i] = it->second;
++                } else {
++                    try {
++                        lookup_cache.groups[i] = insert_new_group(group_key, data, size);
++                    } catch (...) {
++                        free_remaining(i + 1);
++                        throw;
++                    }
++                }
++                batch_puts++;
++            }
++            lookup_cache.resolved = true;
++        } else {
++            for (size_t i = 0; i < n; ++i) {
++                char *data = data_ptrs[i];
++                const size_t size = sizes[i];
++                if (!data) {
++                    free_remaining(i + 1);
++                    throw std::runtime_error(
++                        "[Mem] memory allocation failed for '" +
++                        make_chunk_label(label, tensor_key, chunk_ids[i]) + "' (" +
++                        std::to_string(size) + " bytes). DDR pool usage: " +
++                        std::to_string(current_bytes_ / (1024 * 1024)) + " MB / " +
++                        std::to_string(capacity_bytes_ / (1024 * 1024)) +
++                        " MB capacity. Increase IAXL_DDR_POOL_SIZE_GB or enable cache eviction.");
++                }
++                data_ptrs[i] = nullptr;
++
++                if (has_unzip_sizes && unzip_sizes[i] > 0) {
++                    batch_unzip_bytes += unzip_sizes[i];
++                    batch_zip_bytes += size;
++                }
++
++                detail::EntryGroup *group = lookup_cache.groups[i].get();
++                if (group && !group->evicted) {
++                    write_into_existing_group(*group, data, size, false);
++                } else {
++                    if (group_key.empty()) {
++                        group_key = label + LABEL_SEP;
++                        prefix = group_key.size();
++                    }
++                    group_key.resize(prefix);
++                    group_key.append(chunk_ids[i]);
++                    auto it = cache_.find(group_key);
++                    if (it != cache_.end()) {
++                        write_into_existing_group(*it->second, data, size, true);
++                        lookup_cache.groups[i] = it->second;
++                    } else {
++                        try {
++                            lookup_cache.groups[i] = insert_new_group(group_key, data, size);
++                        } catch (...) {
++                            free_remaining(i + 1);
++                            throw;
++                        }
++                    }
++                }
++                batch_puts++;
++            }
++        }
++
++        if (batch_unzip_bytes > 0) {
++            total_unzip_bytes_.fetch_add(batch_unzip_bytes, std::memory_order_relaxed);
++            total_zip_bytes_.fetch_add(batch_zip_bytes, std::memory_order_relaxed);
++        }
++        if (batch_puts > 0) {
++            puts_.fetch_add(batch_puts, std::memory_order_relaxed);
++        }
++        if (capacity_bytes_ > 0 && current_bytes_ > capacity_bytes_) {
++            static std::atomic<uint64_t> warn_count{0};
++            if ((warn_count.fetch_add(1) % 100) == 0) {
++                fprintf(stderr, "[Mem] WARNING: Over budget! %zu MB > %zu MB capacity\n",
++                        current_bytes_ / (1024 * 1024), capacity_bytes_ / (1024 * 1024));
++            }
++        }
++    }
++
+     std::vector<std::pair<const char *, size_t>> get_unlocked(const std::vector<std::string> &keys,
+                                                               bool allow_using_omp) {
+         std::vector<std::pair<const char *, size_t>> results(keys.size());
+@@ -372,6 +597,8 @@ class Mem::Impl {
+     std::vector<std::pair<const char *, size_t>>
+     get_cached_unlocked(Mem::LookupCache &lookup_cache, const std::string &tensor_key,
+                         bool allow_using_omp) {
++        IAXL_CHECK(lookup_cache.owner == this,
++                   "Mem::get_cached: LookupCache belongs to a different Mem instance");
+         const std::string &label = lookup_cache.label;
+         const std::vector<std::string> &chunk_ids = lookup_cache.chunk_ids;
+         const size_t n = chunk_ids.size();
+@@ -824,6 +1051,14 @@ class Mem::Impl {
+             decltype(cache_.begin()) new_it;
+             try {
+                 auto new_group = std::make_shared<detail::EntryGroup>();
++                const size_t configured_reserve =
++                    envs.IAXL_CACHE_CACHEGROUP_SIZE > 0
++                        ? static_cast<size_t>(envs.IAXL_CACHE_CACHEGROUP_SIZE)
++                        : 0;
++                const size_t reserve_entries =
++                    std::max(configured_reserve, slot_to_tensor_key_.size());
++                if (reserve_entries > 0)
++                    new_group->entries.reserve(reserve_entries);
+                 auto [it2, inserted] =
+                     cache_.emplace(std::string(group_key_sv), std::move(new_group));
+                 new_it = it2;
+@@ -1102,12 +1337,13 @@ Mem::Mem(size_t capacity_bytes, Storage *storage, Record *record)
+     : impl_(std::make_unique<Impl>(capacity_bytes, storage, record)) {}
+ Mem::~Mem() = default;
+ 
+-std::shared_ptr<Mem::LookupCache> Mem::create_lookup_cache(std::string label,
+-                                                           std::vector<std::string> chunk_ids) {
++std::shared_ptr<Mem::LookupCache>
++Mem::create_lookup_cache(std::string label, std::vector<std::string> chunk_ids) const {
+     validate_label_component(label);
+     for (const auto &chunk_id : chunk_ids)
+         validate_label_component(chunk_id);
+     auto cache = std::make_shared<LookupCache>();
++    cache->owner = impl_.get();
+     cache->label = std::move(label);
+     cache->chunk_ids = std::move(chunk_ids);
+     return cache;
+@@ -1126,6 +1362,12 @@ void Mem::put(const std::vector<std::string> &keys, std::vector<char *> &&data_p
+     impl_->put(keys, std::move(data_ptrs), sizes, unzip_sizes);
+ }
+ 
++void Mem::put_cached(LookupCache &lookup_cache, const std::string &tensor_key,
++                     std::vector<char *> &&data_ptrs, const std::vector<size_t> &sizes,
++                     const std::vector<size_t> &unzip_sizes) {
++    impl_->put_cached(lookup_cache, tensor_key, std::move(data_ptrs), sizes, unzip_sizes);
++}
++
+ std::vector<std::pair<const char *, size_t>> Mem::get(const std::vector<std::string> &keys,
+                                                       bool allow_using_omp) {
+     return impl_->get(keys, allow_using_omp);
+diff --git a/iaxl/csrc/kv_pool/record.cpp b/iaxl/csrc/kv_pool/record.cpp
+index d807340..89a9bbd 100644
+--- a/iaxl/csrc/kv_pool/record.cpp
++++ b/iaxl/csrc/kv_pool/record.cpp
+@@ -5,6 +5,7 @@
+ #include "task_queue.h"
+ 
+ #include <algorithm>
++#include <atomic>
+ #include <cassert>
+ #include <chrono>
+ #include <cstdio>
+@@ -60,7 +61,9 @@ constexpr double kRowStep = 1e-6;
+ class Record::Impl {
+   public:
+     Impl(const std::string &sqlite_path, bool cleanup_unpersisted)
+-        : sqlite_path_(sqlite_path), db_(nullptr), stmt_(nullptr), queue_("TZ-REC") {
++        : sqlite_path_(sqlite_path), db_(nullptr), read_db_(nullptr), stmt_(nullptr),
++          touch_stmt_(nullptr), has_stmt_(nullptr), has_stmt_db_(nullptr), persisted_stmt_(nullptr),
++          persisted_stmt_db_(nullptr), queue_("TZ-REC") {
+ 
+         int rc = sqlite3_open(sqlite_path_.c_str(), &db_);
+         if (rc != SQLITE_OK) {
+@@ -104,34 +107,75 @@ class Record::Impl {
+             "INSERT OR REPLACE INTO chunks (chunk_label, last_access, persisted) VALUES (?, ?, 0)";
+         SQLITE_CHECK(sqlite3_prepare_v2(db_, insert_sql, -1, &stmt_, nullptr));
+ 
++        const char *touch_sql = "UPDATE chunks SET last_access = ? WHERE chunk_label = ?";
++        SQLITE_CHECK(sqlite3_prepare_v2(db_, touch_sql, -1, &touch_stmt_, nullptr));
++
++        const char *has_sql = "SELECT 1 FROM chunks WHERE chunk_label = ?";
++        SQLITE_CHECK(sqlite3_prepare_v2(db_, has_sql, -1, &has_stmt_db_, nullptr));
++
++        const char *persisted_sql = "SELECT persisted FROM chunks WHERE chunk_label = ?";
++        SQLITE_CHECK(sqlite3_prepare_v2(db_, persisted_sql, -1, &persisted_stmt_db_, nullptr));
++
++        if (sqlite_path_ != ":memory:") {
++            int read_rc = sqlite3_open_v2(sqlite_path_.c_str(), &read_db_, SQLITE_OPEN_READONLY,
++                                          nullptr);
++            if (read_rc == SQLITE_OK && read_db_) {
++                SQLITE_CHECK(sqlite3_exec(read_db_, "PRAGMA query_only=ON", nullptr, nullptr, nullptr));
++                SQLITE_CHECK(
++                    sqlite3_exec(read_db_, "PRAGMA cache_size=-1048576", nullptr, nullptr, nullptr));
++                SQLITE_CHECK(
++                    sqlite3_exec(read_db_, "PRAGMA mmap_size=1073741824", nullptr, nullptr, nullptr));
++                sqlite3_busy_timeout(read_db_, 60000);
++                SQLITE_CHECK(sqlite3_prepare_v2(read_db_, has_sql, -1, &has_stmt_, nullptr));
++                SQLITE_CHECK(
++                    sqlite3_prepare_v2(read_db_, persisted_sql, -1, &persisted_stmt_, nullptr));
++            } else if (read_db_) {
++                sqlite3_close(read_db_);
++                read_db_ = nullptr;
++            }
++        }
++
+         queue_.init();
+     }
+ 
+     ~Impl() { shutdown(); }
+ 
+     void submit(const std::string &label, const std::vector<std::string> &chunk_labels) {
++        if (chunk_labels.empty())
++            return;
+         std::lock_guard<std::mutex> lock(operation_mutex_);
+         auto group_keys = make_group_keys(label, chunk_labels);
+ 
+-        auto future = queue_.submit([this, group_keys = std::move(group_keys)]() {
+-            double current_time = now_seconds();
++        structural_pending_.fetch_add(1, std::memory_order_release);
++        std::future<void> future;
++        try {
++            future = queue_.submit([this, group_keys = std::move(group_keys)]() {
++                struct PendingGuard {
++                    std::atomic<uint64_t> *counter;
++                    ~PendingGuard() { counter->fetch_sub(1, std::memory_order_release); }
++                } guard{&structural_pending_};
+ 
+-            SQLITE_CHECK(sqlite3_exec(db_, "BEGIN TRANSACTION", nullptr, nullptr, nullptr));
++                double current_time = now_seconds();
++
++                SQLITE_CHECK(sqlite3_exec(db_, "BEGIN TRANSACTION", nullptr, nullptr, nullptr));
+ 
+-            constexpr size_t batch_size = 900;
+-            for (size_t i = 0; i < group_keys.size(); i += batch_size) {
+-                size_t end = std::min(i + batch_size, group_keys.size());
+-                for (size_t j = i; j < end; j++) {
++                for (size_t j = 0; j < group_keys.size(); j++) {
+                     sqlite3_reset(stmt_);
+-                    sqlite3_bind_text(stmt_, 1, group_keys[j].c_str(), -1, SQLITE_TRANSIENT);
+-                    sqlite3_bind_double(stmt_, 2, current_time + j * kRowStep);
++                    SQLITE_CHECK(sqlite3_bind_text(stmt_, 1, group_keys[j].data(),
++                                                   static_cast<int>(group_keys[j].size()),
++                                                   SQLITE_STATIC));
++                    SQLITE_CHECK(sqlite3_bind_double(stmt_, 2, current_time + j * kRowStep));
+ 
+                     SQLITE_CHECK_DONE(sqlite3_step(stmt_));
+                 }
+-            }
++                sqlite3_reset(stmt_);
+ 
+-            SQLITE_CHECK(sqlite3_exec(db_, "COMMIT", nullptr, nullptr, nullptr));
+-        });
++                SQLITE_CHECK(sqlite3_exec(db_, "COMMIT", nullptr, nullptr, nullptr));
++            });
++        } catch (...) {
++            structural_pending_.fetch_sub(1, std::memory_order_release);
++            throw;
++        }
+ 
+         track_future_locked(std::move(future));
+     }
+@@ -141,22 +185,7 @@ class Record::Impl {
+         if (chunk_labels.empty())
+             return;
+         std::lock_guard<std::mutex> lock(operation_mutex_);
+-        auto future = queue_.submit([this, group_keys = make_group_keys(label, chunk_labels)]() {
+-            const double now = now_seconds();
+-            sqlite3_stmt *stmt = nullptr;
+-            SQLITE_CHECK(sqlite3_prepare_v2(
+-                db_, "UPDATE chunks SET last_access = ? WHERE chunk_label = ?", -1, &stmt, nullptr));
+-            SQLITE_CHECK(sqlite3_exec(db_, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr));
+-            for (size_t j = 0; j < group_keys.size(); j++) {
+-                sqlite3_reset(stmt);
+-                sqlite3_bind_double(stmt, 1, now + j * kRowStep);
+-                sqlite3_bind_text(stmt, 2, group_keys[j].c_str(), -1, SQLITE_TRANSIENT);
+-                SQLITE_CHECK_DONE(sqlite3_step(stmt));
+-            }
+-            SQLITE_CHECK(sqlite3_exec(db_, "COMMIT", nullptr, nullptr, nullptr));
+-            sqlite3_finalize(stmt);
+-        });
+-        track_future_locked(std::move(future));
++        submit_touch_group_keys_locked(make_group_keys(label, chunk_labels));
+     }
+ 
+     // Rows with last_access > after are DDR-resident; returns the evicted group keys and the new cut.
+@@ -287,50 +316,32 @@ class Record::Impl {
+ 
+     std::vector<bool> is_persisted(const std::vector<std::string> &chunk_labels) {
+         std::lock_guard<std::mutex> lock(operation_mutex_);
+-        sync_locked();
++        if (!read_db_ || structural_pending_.load(std::memory_order_acquire) > 0)
++            sync_locked();
+         assert(db_ && "[Record] db_ must not be null");
+ 
+-        std::vector<bool> results(chunk_labels.size(), false);
+-        std::unordered_map<std::string, bool> persisted_status;
+-        persisted_status.reserve(chunk_labels.size());
+-
+-        constexpr size_t batch_size = 900;
+-        for (size_t i = 0; i < chunk_labels.size(); i += batch_size) {
+-            size_t end = std::min(i + batch_size, chunk_labels.size());
+-            size_t count = end - i;
+-
+-            std::string query = "SELECT chunk_label, persisted FROM chunks WHERE chunk_label IN (";
+-            for (size_t j = 0; j < count; j++) {
+-                if (j > 0)
+-                    query += ',';
+-                query += '?';
+-            }
+-            query += ')';
+-
+-            sqlite3_stmt *select_stmt = nullptr;
+-            SQLITE_CHECK(sqlite3_prepare_v2(db_, query.c_str(), -1, &select_stmt, nullptr));
+-
+-            for (size_t j = 0; j < count; j++) {
+-                sqlite3_bind_text(select_stmt, j + 1, chunk_labels[i + j].c_str(), -1,
+-                                  SQLITE_TRANSIENT);
+-            }
+-
+-            while (sqlite3_step(select_stmt) == SQLITE_ROW) {
+-                const char *label = (const char *)sqlite3_column_text(select_stmt, 0);
+-                int persisted = sqlite3_column_int(select_stmt, 1);
+-                if (label) {
+-                    persisted_status[label] = (persisted == 1);
+-                }
+-            }
+-            sqlite3_finalize(select_stmt);
+-        }
+-
+-        for (size_t i = 0; i < chunk_labels.size(); ++i) {
+-            auto it = persisted_status.find(chunk_labels[i]);
+-            if (it != persisted_status.end()) {
+-                results[i] = it->second;
++        const size_t n = chunk_labels.size();
++        std::vector<bool> results(n, false);
++        if (n == 0)
++            return results;
++
++        sqlite3 *query_db = read_db_ ? read_db_ : db_;
++        sqlite3_stmt *query_stmt = read_db_ ? persisted_stmt_ : persisted_stmt_db_;
++
++        SQLITE_CHECK(sqlite3_exec(query_db, "BEGIN", nullptr, nullptr, nullptr));
++        for (size_t i = 0; i < n; ++i) {
++            sqlite3_reset(query_stmt);
++            SQLITE_CHECK(sqlite3_bind_text(query_stmt, 1, chunk_labels[i].data(),
++                                           static_cast<int>(chunk_labels[i].size()), SQLITE_STATIC));
++            int rc = sqlite3_step(query_stmt);
++            if (rc == SQLITE_ROW) {
++                results[i] = (sqlite3_column_int(query_stmt, 0) == 1);
++            } else {
++                SQLITE_CHECK_DONE(rc);
+             }
+         }
++        sqlite3_reset(query_stmt);
++        SQLITE_CHECK(sqlite3_exec(query_db, "COMMIT", nullptr, nullptr, nullptr));
+ 
+         return results;
+     }
+@@ -341,53 +352,12 @@ class Record::Impl {
+     }
+ 
+     std::vector<bool> has(const std::string &label, const std::vector<std::string> &chunk_labels) {
+-        std::lock_guard<std::mutex> lock(operation_mutex_);
+-        sync_locked();
+-
+-        assert(db_ && "[Record] db_ must not be null");
+-
+-        auto group_keys = make_group_keys(label, chunk_labels);
+-
+-        std::vector<bool> results(chunk_labels.size(), false);
+-        constexpr size_t batch_size = 900;
+-
+-        for (size_t i = 0; i < group_keys.size(); i += batch_size) {
+-            size_t end = std::min(i + batch_size, group_keys.size());
+-            size_t count = end - i;
+-
+-            std::string query = "SELECT chunk_label FROM chunks WHERE chunk_label IN (";
+-            for (size_t j = 0; j < count; j++) {
+-                if (j > 0)
+-                    query += ',';
+-                query += '?';
+-            }
+-            query += ')';
+-
+-            sqlite3_stmt *select_stmt = nullptr;
+-            int rc = sqlite3_prepare_v2(db_, query.c_str(), -1, &select_stmt, nullptr);
+-            assert(rc == SQLITE_OK && "[Record] has() prepare failed");
+-            (void)rc;
+-
+-            for (size_t j = 0; j < count; j++) {
+-                sqlite3_bind_text(select_stmt, j + 1, group_keys[i + j].c_str(), -1,
+-                                  SQLITE_TRANSIENT);
+-            }
+-
+-            std::unordered_set<std::string> exists_set;
+-            exists_set.reserve(count);
+-            while (sqlite3_step(select_stmt) == SQLITE_ROW) {
+-                const char *text = (const char *)sqlite3_column_text(select_stmt, 0);
+-                if (text)
+-                    exists_set.insert(text);
+-            }
+-            sqlite3_finalize(select_stmt);
+-
+-            for (size_t j = 0; j < count; j++) {
+-                results[i + j] = exists_set.count(group_keys[i + j]) > 0;
+-            }
+-        }
++        return query_existence(label, chunk_labels, false);
++    }
+ 
+-        return results;
++    std::vector<bool> has_and_touch(const std::string &label,
++                                    const std::vector<std::string> &chunk_labels) {
++        return query_existence(label, chunk_labels, true);
+     }
+ 
+     void shutdown() {
+@@ -398,6 +368,31 @@ class Record::Impl {
+         sync_locked();
+         queue_.shutdown();
+ 
++        if (has_stmt_) {
++            sqlite3_finalize(has_stmt_);
++            has_stmt_ = nullptr;
++        }
++        if (persisted_stmt_) {
++            sqlite3_finalize(persisted_stmt_);
++            persisted_stmt_ = nullptr;
++        }
++        if (read_db_) {
++            sqlite3_close(read_db_);
++            read_db_ = nullptr;
++        }
++
++        if (has_stmt_db_) {
++            sqlite3_finalize(has_stmt_db_);
++            has_stmt_db_ = nullptr;
++        }
++        if (persisted_stmt_db_) {
++            sqlite3_finalize(persisted_stmt_db_);
++            persisted_stmt_db_ = nullptr;
++        }
++        if (touch_stmt_) {
++            sqlite3_finalize(touch_stmt_);
++            touch_stmt_ = nullptr;
++        }
+         if (stmt_) {
+             sqlite3_finalize(stmt_);
+             stmt_ = nullptr;
+@@ -415,6 +410,76 @@ class Record::Impl {
+     }
+ 
+   private:
++    void submit_touch_group_keys_locked(std::vector<std::string> group_keys) {
++        if (group_keys.empty())
++            return;
++        auto future = queue_.submit([this, group_keys = std::move(group_keys)]() {
++            const double now = now_seconds();
++            SQLITE_CHECK(sqlite3_exec(db_, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr));
++            for (size_t j = 0; j < group_keys.size(); j++) {
++                sqlite3_reset(touch_stmt_);
++                SQLITE_CHECK(sqlite3_bind_double(touch_stmt_, 1, now + j * kRowStep));
++                SQLITE_CHECK(sqlite3_bind_text(touch_stmt_, 2, group_keys[j].data(),
++                                               static_cast<int>(group_keys[j].size()),
++                                               SQLITE_STATIC));
++                SQLITE_CHECK_DONE(sqlite3_step(touch_stmt_));
++            }
++            sqlite3_reset(touch_stmt_);
++            SQLITE_CHECK(sqlite3_exec(db_, "COMMIT", nullptr, nullptr, nullptr));
++        });
++        track_future_locked(std::move(future));
++    }
++
++    std::vector<bool> query_existence(const std::string &label,
++                                      const std::vector<std::string> &chunk_labels,
++                                      bool touch_hits) {
++        std::lock_guard<std::mutex> lock(operation_mutex_);
++        if (!read_db_ || structural_pending_.load(std::memory_order_acquire) > 0)
++            sync_locked();
++        assert(db_ && "[Record] db_ must not be null");
++
++        const size_t n = chunk_labels.size();
++        std::vector<bool> results(n, false);
++        if (n == 0)
++            return results;
++
++        validate_label_component(label);
++        std::string group_key = label + LABEL_SEP;
++        const size_t prefix = group_key.size();
++
++        std::vector<std::string> hit_group_keys;
++        if (touch_hits)
++            hit_group_keys.reserve(n);
++
++        sqlite3 *query_db = read_db_ ? read_db_ : db_;
++        sqlite3_stmt *query_stmt = read_db_ ? has_stmt_ : has_stmt_db_;
++
++        SQLITE_CHECK(sqlite3_exec(query_db, "BEGIN", nullptr, nullptr, nullptr));
++        for (size_t i = 0; i < n; ++i) {
++            validate_label_component(chunk_labels[i]);
++            group_key.resize(prefix);
++            group_key.append(chunk_labels[i]);
++            sqlite3_reset(query_stmt);
++            SQLITE_CHECK(sqlite3_bind_text(query_stmt, 1, group_key.data(),
++                                           static_cast<int>(group_key.size()), SQLITE_STATIC));
++            int rc = sqlite3_step(query_stmt);
++            if (rc == SQLITE_ROW) {
++                results[i] = true;
++                if (touch_hits)
++                    hit_group_keys.push_back(group_key);
++            } else {
++                SQLITE_CHECK_DONE(rc);
++            }
++        }
++        sqlite3_reset(query_stmt);
++        SQLITE_CHECK(sqlite3_exec(query_db, "COMMIT", nullptr, nullptr, nullptr));
++
++        if (touch_hits && !hit_group_keys.empty())
++            submit_touch_group_keys_locked(std::move(hit_group_keys));
++
++        return results;
++    }
++
+     void sync_locked() {
+         std::list<std::future<void>> futures_copy = std::move(futures_);
+         futures_.clear();
+@@ -457,11 +522,18 @@ class Record::Impl {
+ 
+     std::string sqlite_path_;
+     sqlite3 *db_;
++    sqlite3 *read_db_;
+     sqlite3_stmt *stmt_;
++    sqlite3_stmt *touch_stmt_;
++    sqlite3_stmt *has_stmt_;
++    sqlite3_stmt *has_stmt_db_;
++    sqlite3_stmt *persisted_stmt_;
++    sqlite3_stmt *persisted_stmt_db_;
+     TaskQueue queue_;
+ 
+     mutable std::mutex operation_mutex_;
+     std::list<std::future<void>> futures_;
++    std::atomic<uint64_t> structural_pending_{0};
+ };
+ 
+ Record::Record(const std::string &sqlite_path, bool cleanup_unpersisted)
+@@ -499,6 +571,11 @@ std::vector<bool> Record::has(const std::string &label,
+     return impl_->has(label, chunk_labels);
+ }
+ 
++std::vector<bool> Record::has_and_touch(const std::string &label,
++                                        const std::vector<std::string> &chunk_labels) {
++    return impl_->has_and_touch(label, chunk_labels);
++}
++
+ void Record::shutdown() { impl_->shutdown(); }
+ 
+ size_t Record::pending_count() const { return impl_->pending_count(); }
+diff --git a/iaxl/csrc/torch_ext/context.h b/iaxl/csrc/torch_ext/context.h
+index 616bfc4..412fc73 100644
+--- a/iaxl/csrc/torch_ext/context.h
++++ b/iaxl/csrc/torch_ext/context.h
+@@ -74,6 +74,8 @@ class Context {
+     // pool_[chunk_indices[i]] <-> cpu_pool_[cpu_block_indices[i]] (async).
+     void xfer_chunks_batch(const std::vector<int64_t> &chunk_indices,
+                            const std::vector<int64_t> &cpu_block_indices);
++    void xfer_chunks_batch_shared(std::shared_ptr<const std::vector<int64_t>> chunk_indices,
++                                  std::shared_ptr<const std::vector<int64_t>> cpu_block_indices);
+     void xfer_finish();
+     void xfer_wait();
+     bool xfer_is_complete();
+@@ -82,10 +84,27 @@ class Context {
+     void xfer_wait_stream(kv_xfer::event_t wait_event);
+     bool xfer_wait_stream(pybind11::object cur_stream);
+ 
++    struct ChunkBatch {
++        std::shared_ptr<kv_pool::Mem::LookupCache> lookup_cache;
++        std::shared_ptr<const std::vector<int64_t>> chunk_indices;
++        int64_t min_chunk_idx = 0;
++        int64_t max_chunk_idx = 0;
++    };
++
++    static ChunkBatch prepare_chunk_batch(const kv_pool::Mem &mem, const std::string &label,
++                                          std::vector<std::string> chunk_labels,
++                                          std::vector<int64_t> chunk_indices);
++
+     void zip_to_mem(kv_pool::Mem &mem, const std::string &label, const std::string &tensor_key,
+                     const std::vector<std::string> &chunk_labels,
+                     const std::vector<int64_t> &cpu_block_indices, bool compress = true);
+ 
++    static void put_to_mem_batch(const std::vector<Context *> &contexts, kv_pool::Mem &mem,
++                                 const ChunkBatch &batch,
++                                 const std::vector<std::string> &tensor_keys,
++                                 std::vector<std::vector<int64_t>> cpu_block_indices_per_layer,
++                                 const std::vector<bool> &compress_flags);
++
+     // priority / bundle_id / sort_key go to TaskQueue::submit() of the decompression task.
+     void unzip_from_mem(kv_pool::Mem &mem, const std::string &label, const std::string &tensor_key,
+                         const std::vector<std::string> &chunk_labels,
+@@ -94,6 +113,13 @@ class Context {
+                         int priority = TaskQueue::PRIORITY_HIGH, uint64_t bundle_id = 0,
+                         int64_t sort_key = -1);
+ 
++    static void unzip_from_mem_batch(
++        const std::vector<Context *> &contexts, kv_pool::Mem &mem, const ChunkBatch &batch,
++        const std::vector<std::string> &tensor_keys,
++        std::vector<std::vector<int64_t>> cpu_block_indices_per_layer,
++        const std::vector<int> &priorities, uint64_t bundle_id,
++        const std::vector<int64_t> &sort_keys);
++
+     static void unzip_from_mem_batch(
+         const std::vector<Context *> &contexts, kv_pool::Mem &mem, const std::string &label,
+         const std::vector<std::string> &tensor_keys, std::vector<std::string> chunk_labels,
+diff --git a/iaxl/csrc/torch_ext/torch_ext.cpp b/iaxl/csrc/torch_ext/torch_ext.cpp
+index 164c0a2..d2348a4 100644
+--- a/iaxl/csrc/torch_ext/torch_ext.cpp
++++ b/iaxl/csrc/torch_ext/torch_ext.cpp
+@@ -121,6 +121,37 @@ std::vector<std::vector<int64_t>> extract_nested_int64_list(py::handle obj) {
+     return out;
+ }
+ 
++std::vector<bool> extract_bool_list(py::handle obj) {
++    PyObject *seq = PySequence_Fast(obj.ptr(), "expected a sequence of booleans");
++    if (!seq)
++        throw py::error_already_set();
++    PyObjectGuard guard{seq};
++    const Py_ssize_t n = PySequence_Fast_GET_SIZE(seq);
++    PyObject **items = PySequence_Fast_ITEMS(seq);
++    std::vector<bool> out;
++    out.reserve(static_cast<size_t>(n));
++    for (Py_ssize_t i = 0; i < n; ++i) {
++        int truth = PyObject_IsTrue(items[i]);
++        if (truth == -1)
++            throw py::error_already_set();
++        out.push_back(truth != 0);
++    }
++    return out;
++}
++
++py::list bool_vector_to_pylist(const std::vector<bool> &values) {
++    const Py_ssize_t n = static_cast<Py_ssize_t>(values.size());
++    PyObject *list = PyList_New(n);
++    if (!list)
++        throw py::error_already_set();
++    for (Py_ssize_t i = 0; i < n; ++i) {
++        PyObject *item = values[static_cast<size_t>(i)] ? Py_True : Py_False;
++        Py_INCREF(item);
++        PyList_SET_ITEM(list, i, item);
++    }
++    return py::reinterpret_steal<py::list>(list);
++}
++
+ } // namespace
+ 
+ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
+@@ -276,6 +307,66 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
+              "Check if unzip OMP work complete (non-blocking)",
+              py::call_guard<py::gil_scoped_release>());
+ 
++    py::class_<Context::ChunkBatch>(m, "ChunkBatch");
++
++    m.def(
++        "prepare_chunk_batch",
++        [](const kv_pool::Mem &mem, const std::string &label, py::object chunk_labels_obj,
++           py::object chunk_indices_obj) {
++            std::vector<std::string> chunk_labels = extract_string_list(chunk_labels_obj);
++            std::vector<int64_t> chunk_indices = extract_int64_list(chunk_indices_obj);
++
++            py::gil_scoped_release release;
++            return Context::prepare_chunk_batch(mem, label, std::move(chunk_labels),
++                                                std::move(chunk_indices));
++        },
++        py::arg("cache"), py::arg("label"), py::arg("chunk_labels"), py::arg("chunk_indices"));
++
++    m.def(
++        "put_to_mem_batch",
++        [](py::object contexts_obj, kv_pool::Mem &mem, const Context::ChunkBatch &batch,
++           py::object tensor_keys_obj, py::object cpu_block_indices_list_obj,
++           py::object compress_flags_obj) {
++            std::vector<Context *> contexts = extract_context_list(contexts_obj);
++            std::vector<std::string> tensor_keys = extract_string_list(tensor_keys_obj);
++            std::vector<std::vector<int64_t>> cpu_block_indices_per_layer;
++            if (!cpu_block_indices_list_obj.is_none()) {
++                cpu_block_indices_per_layer =
++                    extract_nested_int64_list(cpu_block_indices_list_obj);
++            }
++            std::vector<bool> compress_flags = extract_bool_list(compress_flags_obj);
++
++            py::gil_scoped_release release;
++            Context::put_to_mem_batch(contexts, mem, batch, tensor_keys,
++                                      std::move(cpu_block_indices_per_layer), compress_flags);
++        },
++        py::arg("contexts"), py::arg("cache"), py::arg("batch"), py::arg("tensor_keys"),
++        py::arg("cpu_block_indices_list"), py::arg("compress_flags"));
++
++    m.def(
++        "unzip_from_mem_batch_prepared",
++        [](py::object contexts_obj, kv_pool::Mem &mem, const Context::ChunkBatch &batch,
++           py::object tensor_keys_obj, py::object cpu_block_indices_list_obj,
++           py::object priorities_obj, uint64_t bundle_id, py::object sort_keys_obj) {
++            std::vector<Context *> contexts = extract_context_list(contexts_obj);
++            std::vector<std::string> tensor_keys = extract_string_list(tensor_keys_obj);
++            std::vector<std::vector<int64_t>> cpu_block_indices_per_layer;
++            if (!cpu_block_indices_list_obj.is_none()) {
++                cpu_block_indices_per_layer =
++                    extract_nested_int64_list(cpu_block_indices_list_obj);
++            }
++            std::vector<int> priorities = extract_int_list(priorities_obj);
++            std::vector<int64_t> sort_keys = extract_int64_list(sort_keys_obj);
++
++            py::gil_scoped_release release;
++            Context::unzip_from_mem_batch(contexts, mem, batch, tensor_keys,
++                                          std::move(cpu_block_indices_per_layer), priorities,
++                                          bundle_id, sort_keys);
++        },
++        py::arg("contexts"), py::arg("cache"), py::arg("batch"), py::arg("tensor_keys"),
++        py::arg("cpu_block_indices_list"), py::arg("priorities"), py::arg("bundle_id") = 0,
++        py::arg("sort_keys"));
++
+     m.def(
+         "unzip_from_mem_batch",
+         [](py::object contexts_obj, kv_pool::Mem &mem, const std::string &label,
+@@ -667,8 +758,8 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
+              py::arg("sqlite_path"), py::arg("cleanup_unpersisted") = false)
+         .def(
+             "submit",
+-            [](kv_pool::Record &self, const std::string &label,
+-               const std::vector<std::string> &chunk_labels) {
++            [](kv_pool::Record &self, const std::string &label, py::object chunk_labels_obj) {
++                std::vector<std::string> chunk_labels = extract_string_list(chunk_labels_obj);
+                 py::gil_scoped_release release;
+                 self.submit(label, chunk_labels);
+             },
+@@ -676,8 +767,8 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
+             py::arg("chunk_labels"))
+         .def(
+             "touch",
+-            [](kv_pool::Record &self, const std::string &label,
+-               const std::vector<std::string> &chunk_labels) {
++            [](kv_pool::Record &self, const std::string &label, py::object chunk_labels_obj) {
++                std::vector<std::string> chunk_labels = extract_string_list(chunk_labels_obj);
+                 py::gil_scoped_release release;
+                 self.touch(label, chunk_labels);
+             },
+@@ -717,14 +808,32 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
+             "Wait for all pending tasks to complete (thread-safe)")
+         .def(
+             "has",
+-            [](kv_pool::Record &self, const std::string &label,
+-               const std::vector<std::string> &chunk_labels) {
+-                py::gil_scoped_release release;
+-                return self.has(label, chunk_labels);
++            [](kv_pool::Record &self, const std::string &label, py::object chunk_labels_obj) {
++                std::vector<std::string> chunk_labels = extract_string_list(chunk_labels_obj);
++                std::vector<bool> results;
++                {
++                    py::gil_scoped_release release;
++                    results = self.has(label, chunk_labels);
++                }
++                return bool_vector_to_pylist(results);
+             },
+             "Check if chunk groups exist in SQLite (syncs pending writes first).\n"
+             "Returns one bool per chunk_label.",
+             py::arg("label"), py::arg("chunk_labels"))
++        .def(
++            "has_and_touch",
++            [](kv_pool::Record &self, const std::string &label, py::object chunk_labels_obj) {
++                std::vector<std::string> chunk_labels = extract_string_list(chunk_labels_obj);
++                std::vector<bool> results;
++                {
++                    py::gil_scoped_release release;
++                    results = self.has_and_touch(label, chunk_labels);
++                }
++                return bool_vector_to_pylist(results);
++            },
++            "Check if chunk groups exist in SQLite and asynchronously touch all hits.\n"
++            "Returns one bool per chunk_label.",
++            py::arg("label"), py::arg("chunk_labels"))
+         .def(
+             "mark_persisted",
+             [](kv_pool::Record &self, const std::vector<std::string> &chunk_labels) {
+diff --git a/iaxl/csrc/torch_ext/xfer.cpp b/iaxl/csrc/torch_ext/xfer.cpp
+index 189eaeb..d8cc36e 100644
+--- a/iaxl/csrc/torch_ext/xfer.cpp
++++ b/iaxl/csrc/torch_ext/xfer.cpp
+@@ -8,22 +8,31 @@
+ 
+ void Context::xfer_chunks_batch(const std::vector<int64_t> &chunk_indices,
+                                 const std::vector<int64_t> &cpu_block_indices) {
+-    PROFILE_SCOPE_FMT("xfer_chunks_batch(%s,stream=%llu,n=%zu,i0=%ld)", name_.c_str(), stream_id_,
+-                      chunk_indices.size(), chunk_indices[0]);
+     IAXL_CHECK(chunk_indices.size() == cpu_block_indices.size(),
+                "xfer_chunks_batch: chunk_indices and cpu_block_indices must have the same length");
+     pool_->check_indices(chunk_indices);
+     cpu_pool_.check_indices(cpu_block_indices);
+ 
++    auto shared_chunk_indices = std::make_shared<const std::vector<int64_t>>(chunk_indices);
++    auto shared_cpu_indices = std::make_shared<const std::vector<int64_t>>(cpu_block_indices);
++    xfer_chunks_batch_shared(std::move(shared_chunk_indices), std::move(shared_cpu_indices));
++}
++
++void Context::xfer_chunks_batch_shared(
++    std::shared_ptr<const std::vector<int64_t>> chunk_indices,
++    std::shared_ptr<const std::vector<int64_t>> cpu_block_indices) {
++    PROFILE_SCOPE_FMT("xfer_chunks_batch(%s,stream=%llu,n=%zu,i0=%ld)", name_.c_str(), stream_id_,
++                      chunk_indices->size(), (*chunk_indices)[0]);
+     const bool h2d = (direction_ == GpuTransferDirection::H2D);
+     auto x = xctx_;
+     auto ops = ops_;
+ 
+-    queue_->submit([=, this, chunk_indices = chunk_indices, cpu_block_indices = cpu_block_indices]() {
++    queue_->submit([this, h2d, x, ops, chunk_indices = std::move(chunk_indices),
++                    cpu_block_indices = std::move(cpu_block_indices)]() {
+         PROFILE_SCOPE_FMT("xfer_chunks_batch(%s,stream=%llu,n=%zu,i0=%ld)", name_.c_str(),
+-                          stream_id_, chunk_indices.size(), chunk_indices[0]);
+-        xfer_metrics_begin(chunk_indices.size() * pool_->page_bytes);
+-        ops->copy_chunks_batch(x, chunk_indices, cpu_pool_.block_ptrs(cpu_block_indices), h2d);
++                          stream_id_, chunk_indices->size(), (*chunk_indices)[0]);
++        xfer_metrics_begin(chunk_indices->size() * pool_->page_bytes);
++        ops->copy_chunks_batch(x, *chunk_indices, cpu_pool_.block_ptrs(*cpu_block_indices), h2d);
+     });
+ }
+ 
+diff --git a/iaxl/csrc/torch_ext/zip.cpp b/iaxl/csrc/torch_ext/zip.cpp
+index d9d7b0b..0e700e7 100644
+--- a/iaxl/csrc/torch_ext/zip.cpp
++++ b/iaxl/csrc/torch_ext/zip.cpp
+@@ -93,15 +93,78 @@ struct UnzipFromMemWork : std::enable_shared_from_this<UnzipFromMemWork> {
+ 
+         mem->release_deletion_guard();
+ 
+-        ctx->xfer_chunks_batch(*chunk_indices, *cpu_block_indices);
++        ctx->xfer_chunks_batch_shared(chunk_indices, cpu_block_indices);
+         ctx->xfer_finish();
+ 
+         promise->set_value();
+     }
+ };
+ 
++struct ZipToMemWork {
++    Context *ctx;
++    kv_pool::Mem *mem;
++    std::string tensor_key;
++    std::shared_ptr<kv_pool::Mem::LookupCache> lookup_cache;
++    std::shared_ptr<const std::vector<int64_t>> cpu_block_indices;
++    bool compress = true;
++
++    void execute() {
++        const std::string &label = kv_pool::Mem::lookup_cache_label(*lookup_cache);
++        const std::vector<std::string> &chunk_ids =
++            kv_pool::Mem::lookup_cache_chunk_ids(*lookup_cache);
++        const size_t n = chunk_ids.size();
++        PROFILE_SCOPE_FMT("zip_to_mem_work(%s,l=<%zu,l0=%s:%s:%s>)", ctx->name().c_str(), n,
++                          label.c_str(), chunk_ids[0].c_str(), tensor_key.c_str());
++
++        ctx->xfer_wait();
++
++        try {
++            std::vector<char *> compressed_bufs(n);
++            std::vector<size_t> compressed_sizes(n);
++            std::vector<size_t> unzip_sizes(n);
++
++            {
++                PROFILE_SCOPE("compress");
++                METRICS_TIMER_START(metrics_compress);
++                kv_zip_compress_batch(ctx->cpu_pool(), *cpu_block_indices, compressed_bufs,
++                                      compressed_sizes, unzip_sizes, compress);
++                METRICS_ADD_COMPRESS(metrics_compress, metrics_sum_sizes(unzip_sizes));
++            }
++
++            mem->put_cached(*lookup_cache, tensor_key, std::move(compressed_bufs),
++                            compressed_sizes, unzip_sizes);
++        } catch (...) {
++            IAXL_CHECK(false, "zip_to_mem: unexpected asynchronous exception");
++        }
++    }
++};
++
+ } // namespace
+ 
++Context::ChunkBatch Context::prepare_chunk_batch(const kv_pool::Mem &mem, const std::string &label,
++                                                 std::vector<std::string> chunk_labels,
++                                                 std::vector<int64_t> chunk_indices) {
++    IAXL_CHECK(!chunk_labels.empty() && chunk_labels.size() == chunk_indices.size(),
++               "prepare_chunk_batch: chunk_labels and chunk_indices differ or are empty");
++
++    int64_t min_chunk_idx = chunk_indices[0];
++    int64_t max_chunk_idx = chunk_indices[0];
++    for (int64_t idx : chunk_indices) {
++        if (idx < min_chunk_idx)
++            min_chunk_idx = idx;
++        if (idx > max_chunk_idx)
++            max_chunk_idx = idx;
++    }
++    IAXL_CHECK(min_chunk_idx >= 0, "block index out of range");
++
++    ChunkBatch batch;
++    batch.lookup_cache = mem.create_lookup_cache(label, std::move(chunk_labels));
++    batch.chunk_indices = std::make_shared<const std::vector<int64_t>>(std::move(chunk_indices));
++    batch.min_chunk_idx = min_chunk_idx;
++    batch.max_chunk_idx = max_chunk_idx;
++    return batch;
++}
++
+ void Context::zip_to_mem(kv_pool::Mem &mem, const std::string &label, const std::string &tensor_key,
+                          const std::vector<std::string> &chunk_labels,
+                          const std::vector<int64_t> &cpu_block_indices, bool compress) {
+@@ -114,48 +177,84 @@ void Context::zip_to_mem(kv_pool::Mem &mem, const std::string &label, const std:
+ 
+     reset_async_state();
+ 
+-    auto *cache_ptr = &mem;
+-    auto *self = this;
++    auto work = std::make_shared<ZipToMemWork>();
++    work->ctx = this;
++    work->mem = &mem;
++    work->tensor_key = tensor_key;
++    work->lookup_cache = mem.create_lookup_cache(label, chunk_labels);
++    work->cpu_block_indices = std::make_shared<const std::vector<int64_t>>(cpu_block_indices);
++    work->compress = compress;
+ 
+-    zip_future_ = omp_queue().submit(
+-        [=, chunk_labels = kv_pool::make_chunk_labels(label, tensor_key, chunk_labels),
+-         cpu_block_indices = cpu_block_indices]() {
+-            PROFILE_SCOPE_FMT("zip_to_mem_work(%s,l=<%zu,l0=%s>)", self->name().c_str(),
+-                              chunk_labels.size(), chunk_labels[0].c_str());
++    zip_future_ = omp_queue().submit([work = std::move(work)]() { work->execute(); },
++                                     TaskQueue::PRIORITY_LOW);
++}
+ 
+-            self->xfer_wait();
++void Context::put_to_mem_batch(const std::vector<Context *> &contexts, kv_pool::Mem &mem,
++                               const ChunkBatch &batch, const std::vector<std::string> &tensor_keys,
++                               std::vector<std::vector<int64_t>> cpu_block_indices_per_layer,
++                               const std::vector<bool> &compress_flags) {
++    const size_t num_layers = contexts.size();
++    const bool in_place = cpu_block_indices_per_layer.empty();
++    const std::string &label = kv_pool::Mem::lookup_cache_label(*batch.lookup_cache);
++    const size_t num_chunks = batch.chunk_indices->size();
++    PROFILE_SCOPE_FMT("put_to_mem_batch %s layers=%zu", label.c_str(), num_layers);
+ 
+-            try {
+-                std::vector<char *> compressed_bufs(n);
+-                std::vector<size_t> compressed_sizes(n);
+-                std::vector<size_t> unzip_sizes(n);
++    IAXL_CHECK(num_layers > 0, "put_to_mem_batch: contexts must not be empty");
++    IAXL_CHECK(tensor_keys.size() == num_layers && compress_flags.size() == num_layers,
++               "put_to_mem_batch: per-layer argument sizes differ");
++    IAXL_CHECK(in_place || cpu_block_indices_per_layer.size() == num_layers,
++               "put_to_mem_batch: cpu_block_indices_per_layer size differs");
+ 
+-                {
+-                    PROFILE_SCOPE("compress");
+-                    METRICS_TIMER_START(metrics_compress);
+-                    kv_zip_compress_batch(self->cpu_pool(), cpu_block_indices, compressed_bufs,
+-                                          compressed_sizes, unzip_sizes, compress);
+-                    METRICS_ADD_COMPRESS(metrics_compress, metrics_sum_sizes(unzip_sizes));
+-                }
++    for (size_t layer_index = 0; layer_index < num_layers; ++layer_index) {
++        Context *ctx = contexts[layer_index];
++        IAXL_CHECK(ctx != nullptr, "put_to_mem_batch: context must not be null");
++        if (in_place) {
++            IAXL_CHECK(batch.max_chunk_idx < ctx->cpu_pool_.num_blocks, "block index out of range");
++        } else {
++            IAXL_CHECK(batch.max_chunk_idx < ctx->pool_->num_blocks, "block index out of range");
++            IAXL_CHECK(cpu_block_indices_per_layer[layer_index].size() == num_chunks,
++                       "put_to_mem_batch: cpu_block_indices and chunk_indices differ");
++            ctx->cpu_pool_.check_indices(cpu_block_indices_per_layer[layer_index]);
++        }
++    }
+ 
+-                cache_ptr->put(chunk_labels, std::move(compressed_bufs), compressed_sizes,
+-                               unzip_sizes);
+-            } catch (...) {
+-                IAXL_CHECK(false, "zip_to_mem: unexpected asynchronous exception");
+-            }
+-        },
+-        TaskQueue::PRIORITY_LOW);
++    for (size_t layer_index = 0; layer_index < num_layers; ++layer_index) {
++        Context *ctx = contexts[layer_index];
++        ctx->reset_async_state();
++
++        std::shared_ptr<const std::vector<int64_t>> shared_cpu_indices;
++        if (in_place) {
++            shared_cpu_indices = batch.chunk_indices;
++        } else {
++            shared_cpu_indices = std::make_shared<const std::vector<int64_t>>(
++                std::move(cpu_block_indices_per_layer[layer_index]));
++            ctx->xfer_chunks_batch_shared(batch.chunk_indices, shared_cpu_indices);
++        }
++        ctx->xfer_finish();
++
++        auto work = std::make_shared<ZipToMemWork>();
++        work->ctx = ctx;
++        work->mem = &mem;
++        work->tensor_key = tensor_keys[layer_index];
++        work->lookup_cache = batch.lookup_cache;
++        work->cpu_block_indices = std::move(shared_cpu_indices);
++        work->compress = compress_flags[layer_index];
++
++        ctx->zip_future_ = omp_queue().submit([work = std::move(work)]() { work->execute(); },
++                                              TaskQueue::PRIORITY_LOW);
++    }
+ }
+ 
+ void Context::unzip_from_mem_batch(
+-    const std::vector<Context *> &contexts, kv_pool::Mem &mem, const std::string &label,
+-    const std::vector<std::string> &tensor_keys, std::vector<std::string> chunk_labels,
+-    std::vector<int64_t> chunk_indices,
++    const std::vector<Context *> &contexts, kv_pool::Mem &mem, const ChunkBatch &batch,
++    const std::vector<std::string> &tensor_keys,
+     std::vector<std::vector<int64_t>> cpu_block_indices_per_layer,
+     const std::vector<int> &priorities, uint64_t bundle_id,
+     const std::vector<int64_t> &sort_keys) {
+     const size_t num_layers = contexts.size();
+     const bool in_place = cpu_block_indices_per_layer.empty();
++    const std::string &label = kv_pool::Mem::lookup_cache_label(*batch.lookup_cache);
++    const size_t num_chunks = batch.chunk_indices->size();
+     PROFILE_SCOPE_FMT("unzip_from_mem_batch %s layers=%zu", label.c_str(), num_layers);
+ 
+     IAXL_CHECK(num_layers > 0, "unzip_from_mem_batch: contexts must not be empty");
+@@ -164,36 +263,20 @@ void Context::unzip_from_mem_batch(
+                "unzip_from_mem_batch: per-layer argument sizes differ");
+     IAXL_CHECK(in_place || cpu_block_indices_per_layer.size() == num_layers,
+                "unzip_from_mem_batch: cpu_block_indices_per_layer size differs");
+-    IAXL_CHECK(!chunk_labels.empty() && chunk_labels.size() == chunk_indices.size(),
+-               "unzip_from_mem_batch: chunk_labels and chunk_indices differ or are empty");
+-
+-    int64_t min_chunk_idx = chunk_indices[0];
+-    int64_t max_chunk_idx = chunk_indices[0];
+-    for (int64_t idx : chunk_indices) {
+-        if (idx < min_chunk_idx)
+-            min_chunk_idx = idx;
+-        if (idx > max_chunk_idx)
+-            max_chunk_idx = idx;
+-    }
+-    IAXL_CHECK(min_chunk_idx >= 0, "block index out of range");
+ 
+     for (size_t layer_index = 0; layer_index < num_layers; ++layer_index) {
+         Context *ctx = contexts[layer_index];
+         IAXL_CHECK(ctx != nullptr, "unzip_from_mem_batch: context must not be null");
+-        IAXL_CHECK(max_chunk_idx < ctx->pool_->num_blocks, "block index out of range");
++        IAXL_CHECK(batch.max_chunk_idx < ctx->pool_->num_blocks, "block index out of range");
+         if (in_place) {
+-            IAXL_CHECK(max_chunk_idx < ctx->cpu_pool_.num_blocks, "block index out of range");
++            IAXL_CHECK(batch.max_chunk_idx < ctx->cpu_pool_.num_blocks, "block index out of range");
+         } else {
+-            IAXL_CHECK(cpu_block_indices_per_layer[layer_index].size() == chunk_indices.size(),
++            IAXL_CHECK(cpu_block_indices_per_layer[layer_index].size() == num_chunks,
+                        "unzip_from_mem_batch: cpu_block_indices and chunk_indices differ");
+             ctx->cpu_pool_.check_indices(cpu_block_indices_per_layer[layer_index]);
+         }
+     }
+ 
+-    auto lookup_cache = kv_pool::Mem::create_lookup_cache(label, std::move(chunk_labels));
+-    auto shared_chunk_indices =
+-        std::make_shared<const std::vector<int64_t>>(std::move(chunk_indices));
+-
+     std::vector<std::shared_ptr<UnzipFromMemWork>> works(num_layers);
+     for (size_t layer_index = 0; layer_index < num_layers; ++layer_index) {
+         Context *ctx = contexts[layer_index];
+@@ -206,10 +289,10 @@ void Context::unzip_from_mem_batch(
+         work->ctx = ctx;
+         work->mem = &mem;
+         work->tensor_key = tensor_keys[layer_index];
+-        work->lookup_cache = lookup_cache;
+-        work->chunk_indices = shared_chunk_indices;
++        work->lookup_cache = batch.lookup_cache;
++        work->chunk_indices = batch.chunk_indices;
+         if (in_place) {
+-            work->cpu_block_indices = shared_chunk_indices;
++            work->cpu_block_indices = batch.chunk_indices;
+         } else {
+             work->cpu_block_indices = std::make_shared<const std::vector<int64_t>>(
+                 std::move(cpu_block_indices_per_layer[layer_index]));
+@@ -232,6 +315,19 @@ void Context::unzip_from_mem_batch(
+     }
+ }
+ 
++void Context::unzip_from_mem_batch(
++    const std::vector<Context *> &contexts, kv_pool::Mem &mem, const std::string &label,
++    const std::vector<std::string> &tensor_keys, std::vector<std::string> chunk_labels,
++    std::vector<int64_t> chunk_indices,
++    std::vector<std::vector<int64_t>> cpu_block_indices_per_layer,
++    const std::vector<int> &priorities, uint64_t bundle_id,
++    const std::vector<int64_t> &sort_keys) {
++    ChunkBatch batch =
++        prepare_chunk_batch(mem, label, std::move(chunk_labels), std::move(chunk_indices));
++    unzip_from_mem_batch(contexts, mem, batch, tensor_keys,
++                         std::move(cpu_block_indices_per_layer), priorities, bundle_id, sort_keys);
++}
++
+ void Context::unzip_from_mem(kv_pool::Mem &mem, const std::string &label,
+                              const std::string &tensor_key,
+                              const std::vector<std::string> &chunk_labels,
+diff --git a/iaxl/kvflow/flow.py b/iaxl/kvflow/flow.py
+index 58701ca..810f771 100644
+--- a/iaxl/kvflow/flow.py
++++ b/iaxl/kvflow/flow.py
+@@ -116,6 +116,7 @@ class KVFlow:
+ 
+         self.chunk_pool: Optional[StagingPool] = None
+         self._registered: List[str] = []  # KV pools registered by this instance
++        self._page_bytes: Dict[str, int] = {}
+         self._pending_puts: Dict[int, Task] = {}
+         self._pending_gets: Dict[int, Task] = {}
+ 
+@@ -191,23 +192,84 @@ class KVFlow:
+         for name in self._registered:
+             _iqt.unregister_kv_pool(name)
+         self._registered.clear()
++        self._page_bytes.clear()
++
++    def _get_page_bytes(self, tensor_key: str) -> int:
++        page_bytes = self._page_bytes.get(tensor_key)
++        if page_bytes is None:
++            page_bytes = _iqt.get_kv_pool(tensor_key).page_bytes
++            self._page_bytes[tensor_key] = page_bytes
++        return page_bytes
++
++    def _reap_completed_tasks(self) -> int:
++        reaped = 0
++        if self._pending_puts:
++            done_put_ids: List[int] = []
++            for task_id, task in self._pending_puts.items():
++                if task.ctx is None or task.ctx.zip_is_complete():
++                    done_put_ids.append(task_id)
++            for task_id in done_put_ids:
++                task = self._pending_puts.pop(task_id)
++                if task.ctx is not None:
++                    task.ctx.zip_wait()
++                    task.ctx = None
++                if task.allocation is not None:
++                    self.chunk_pool.release(task.allocation)
++                    task.allocation = None
++                reaped += 1
++
++        if self._pending_gets:
++            done_get_ids: List[int] = []
++            for task_id, task in self._pending_gets.items():
++                if task.ctx is None or (
++                    task.ctx.unzip_is_complete() and task.ctx.xfer_is_complete()
++                ):
++                    done_get_ids.append(task_id)
++            for task_id in done_get_ids:
++                task = self._pending_gets.pop(task_id)
++                if task.ctx is not None:
++                    task.ctx.unzip_wait()
++                    task.ctx.xfer_wait()
++                    task.ctx = None
++                if task.allocation is not None:
++                    self.chunk_pool.release(task.allocation)
++                    task.allocation = None
++                reaped += 1
++
++        return reaped
+ 
+     def _allocate(self, count: int, tensor_key: str) -> StagingAlloc:
+-        # Layers may have different page sizes; the pool was registered by name (here or rpc.py).
+-        page_bytes = _iqt.get_kv_pool(tensor_key).page_bytes
+-        rounds, start = 0, 0.0
+-        while (allocation := self.chunk_pool.allocate(count, page_bytes)) is None:
++        page_bytes = self._get_page_bytes(tensor_key)
++        allocation = self.chunk_pool.allocate(count, page_bytes)
++        if allocation is not None:
++            return allocation
++
++        rounds = 0
++        start = 0.0
++        sleep_s = 0.0001
++        while allocation is None:
+             if not (self._pending_puts or self._pending_gets):
+-                raise RuntimeError(f"StagingPool exhausted: need {count}, {self.chunk_pool.status()}")
++                raise RuntimeError(
++                    f"StagingPool exhausted: need {count}, {self.chunk_pool.status()}"
++                )
+             if rounds == 1:
+                 start = time.perf_counter()
+             rounds += 1
+-            for wait_fn, pending in ((self.put_wait, self._pending_puts), (self.get_wait, self._pending_gets)):
+-                for task in list(pending.values()):
+-                    wait_fn({task.tensor_key: task}, wait=False)
++            reaped = self._reap_completed_tasks()
++            if reaped > 0:
++                allocation = self.chunk_pool.allocate(count, page_bytes)
++                sleep_s = 0.0001
++            else:
++                time.sleep(sleep_s)
++                if sleep_s < 0.0005:
++                    sleep_s *= 2.0
+         if rounds > 1:
+-            logger.warning("StagingPool exhausted: waited %.3f ms (%d rounds) for %d blocks",
+-                           (time.perf_counter() - start) * 1e3, rounds, count)
++            logger.warning(
++                "StagingPool exhausted: waited %.3f ms (%d rounds) for %d blocks",
++                (time.perf_counter() - start) * 1e3,
++                rounds,
++                count,
++            )
+         return allocation
+ 
+     def _create_ctx(self, tensor_key: str, direction, description, work_stream):
+@@ -216,14 +278,20 @@ class KVFlow:
+         cpu_pool = tensor_key if self._in_place else self.chunk_pool.NAME
+         return Context.create(tensor_key, cpu_pool, direction, description, work_stream=work_stream)
+ 
++    def prepare_chunk_batch(
++        self,
++        label: str,
++        chunk_indices: List[int],
++        chunk_labels: List[str],
++    ) -> Any:
++        assert chunk_indices, "chunk_indices must not be empty"
++        assert len(chunk_indices) == len(chunk_labels), (
++            "chunk_indices and chunk_labels must have the same length"
++        )
++        return _iqt.prepare_chunk_batch(self.mem, label, chunk_labels, chunk_indices)
++
+     @profile_func(
+-        lambda self,
+-        label,
+-        tensor_keys,
+-        chunk_indices,
+-        chunk_labels,
+-        description="",
+-        skip_compression_count=0: (
++        lambda self, label, tensor_keys, chunk_indices, chunk_labels, description="", **_: (
+             f"({description},count={len(chunk_indices)})"
+         )
+     )
+@@ -235,6 +303,7 @@ class KVFlow:
+         chunk_labels: List[str],
+         description: str = "",
+         skip_compression_count: int = 0,
++        chunk_batch: Any = None,
+     ) -> Dict[str, Task]:
+         """tensor_keys: names of registered KV pools (one per layer)."""
+ 
+@@ -245,10 +314,40 @@ class KVFlow:
+             "chunk_indices and chunk_labels must have the same length"
+         )
+ 
+-        results = {}
+-        first_tensor = True
++        if chunk_batch is None:
++            chunk_batch = self.prepare_chunk_batch(label, chunk_indices, chunk_labels)
++
++        results: Dict[str, Task] = {}
+         num_chunks = len(chunk_indices)
+ 
++        batch_contexts: List[Context] = []
++        batch_tensor_keys: List[str] = []
++        batch_allocations: List[StagingAlloc] = []
++        batch_compress: List[bool] = []
++        batch_tasks: List[Task] = []
++
++        def flush_batch() -> None:
++            if not batch_contexts:
++                return
++            cpu_blocks_arg = None if self._in_place else batch_allocations
++            _iqt.put_to_mem_batch(
++                batch_contexts,
++                self.mem,
++                chunk_batch,
++                batch_tensor_keys,
++                cpu_blocks_arg,
++                batch_compress,
++            )
++            if not self._in_place:
++                for task_item in batch_tasks:
++                    self._pending_puts[id(task_item)] = task_item
++            batch_contexts.clear()
++            batch_tensor_keys.clear()
++            batch_allocations.clear()
++            batch_compress.clear()
++            batch_tasks.clear()
++
++        first_tensor = True
+         for tensor_index, tensor_key in enumerate(tensor_keys):
+             ctx = self._create_ctx(
+                 tensor_key, GpuTransferDirection.D2H, description, work_stream=self.put_stream
+@@ -257,27 +356,31 @@ class KVFlow:
+                 if self.device_type is not None:
+                     ctx.xfer_wait_cur_stream(sync_cur_stream=True)
+                 first_tensor = False
+-            if self._in_place:
+-                blocks = chunk_indices
+-            else:
+-                allocation = self._allocate(num_chunks, tensor_key)
+-                blocks = allocation.indices
+-                ctx.xfer_chunks_batch(chunk_indices, blocks)
+-            ctx.xfer_finish()
++            allocation: Optional[StagingAlloc] = None
++            if not self._in_place:
++                page_bytes = self._get_page_bytes(tensor_key)
++                allocation = self.chunk_pool.allocate(num_chunks, page_bytes)
++                if allocation is None:
++                    flush_batch()
++                    allocation = self._allocate(num_chunks, tensor_key)
+ 
+             compress = tensor_index >= skip_compression_count
+-            ctx.zip_to_mem(self.mem, label, tensor_key, chunk_labels, blocks, compress)
+-
+-            results[tensor_key] = task = Task(
++            task = Task(
+                 ctx=ctx,
+-                allocation=None if self._in_place else allocation,
++                allocation=allocation,
+                 label=label,
+                 tensor_key=tensor_key,
+                 chunk_labels=chunk_labels,
+             )
+-            if not self._in_place:
+-                self._pending_puts[id(task)] = task
++            results[tensor_key] = task
++            batch_contexts.append(ctx)
++            batch_tensor_keys.append(tensor_key)
++            if allocation is not None:
++                batch_allocations.append(allocation)
++            batch_compress.append(compress)
++            batch_tasks.append(task)
+ 
++        flush_batch()
+         return results
+ 
+     @profile_func(lambda self, put_results, *_: f"(count={len(put_results)})")
+@@ -348,6 +451,7 @@ class KVFlow:
+ 
+         results: Dict[str, Task] = {}
+         num_chunks = len(chunk_indices)
++        chunk_batch = self.prepare_chunk_batch(label, chunk_indices, chunk_labels)
+ 
+         batch_contexts: List[Context] = []
+         batch_tensor_keys: List[str] = []
+@@ -360,13 +464,11 @@ class KVFlow:
+             if not batch_contexts:
+                 return
+             cpu_blocks_arg = None if self._in_place else batch_allocations
+-            _iqt.unzip_from_mem_batch(
++            _iqt.unzip_from_mem_batch_prepared(
+                 batch_contexts,
+                 self.mem,
+-                label,
++                chunk_batch,
+                 batch_tensor_keys,
+-                chunk_labels,
+-                chunk_indices,
+                 cpu_blocks_arg,
+                 batch_priorities,
+                 bundle_id,
+@@ -393,7 +495,7 @@ class KVFlow:
+                 first_tensor = False
+             allocation: Optional[StagingAlloc] = None
+             if not self._in_place:
+-                page_bytes = _iqt.get_kv_pool(tensor_key).page_bytes
++                page_bytes = self._get_page_bytes(tensor_key)
+                 allocation = self.chunk_pool.allocate(num_chunks, page_bytes)
+                 if allocation is None:
+                     flush_batch()
+@@ -495,6 +597,11 @@ class KVFlow:
+         assert self.record is not None
+         return self.record.has(label, chunk_labels)
+ 
++    @profile_func(lambda self, label, chunk_labels: f"(count={len(chunk_labels)})")
++    def has_and_touch(self, label: str, chunk_labels: List[str]) -> List[bool]:
++        assert self.record is not None
++        return self.record.has_and_touch(label, chunk_labels)
++
+     def stop(self):
+         logger.info("Stopping...")
+         assert self.record is not None
+diff --git a/iaxl/kvstore/kvstore.py b/iaxl/kvstore/kvstore.py
+index b4af15c..71df513 100644
+--- a/iaxl/kvstore/kvstore.py
++++ b/iaxl/kvstore/kvstore.py
+@@ -9,7 +9,7 @@ import threading
+ import time
+ import torch
+ import numpy as np
+-from typing import Dict, List, Mapping, Optional, Set, TYPE_CHECKING, Union, cast
++from typing import Any, Dict, List, Mapping, Optional, Set, TYPE_CHECKING, Union, cast
+ import psutil
+ from ..envs import envs
+ from ..kvflow import KVFlow, Task, get_accelerator_device
+@@ -200,6 +200,22 @@ class KVStoreLocal:
+                 target=self._monitor_loop, name="iaxl-monitor", daemon=True
+             ).start()
+ 
++    def prepare_put_batch(
++        self,
++        block_indices: List[int],
++        block_hashs: List[str],
++        label: Optional[str] = None,
++    ) -> Any:
++        if self.has_only_mode:
++            raise RuntimeError(
++                "prepare_put_batch() not available in has-only mode (kv_caches not provided)"
++            )
++        return self.tensorzip.prepare_chunk_batch(
++            label=label or self.LABEL,
++            chunk_indices=block_indices,
++            chunk_labels=block_hashs,
++        )
++
+     def put(
+         self,
+         block_indices: List[int],
+@@ -207,6 +223,7 @@ class KVStoreLocal:
+         layer_names: Optional[List[str]] = None,
+         description: str = "",
+         label: Optional[str] = None,
++        chunk_batch: Any = None,
+     ) -> Dict[str, Task]:
+         # A non-default label is its own namespace: each block hash gets one
+         # more EntryGroup and record row.
+@@ -223,7 +240,10 @@ class KVStoreLocal:
+         # a single layer / subset (layerwise async), where flow compares against the
+         # per-call tensor index. Rebase onto this call's first layer so "skip the
+         # first N layers" holds regardless of how puts are batched.
+-        base = self.layer_names.index(layer_names[0])
++        first_layer = layer_names[0]
++        if first_layer not in self._layer_order:
++            raise ValueError(f"{first_layer!r} is not in layer_names")
++        base = self._layer_order[first_layer]
+         local_skip = max(0, self.skip_compression_count - base)
+ 
+         result = self.tensorzip.put(
+@@ -233,6 +253,7 @@ class KVStoreLocal:
+             chunk_labels=block_hashs,
+             description=description,
+             skip_compression_count=local_skip,
++            chunk_batch=chunk_batch,
+         )
+ 
+         if label is not None or self.layer_names[-1] in layer_names:
+@@ -278,10 +299,6 @@ class KVStoreLocal:
+         if layer_names is None:
+             layer_names = self.layer_names
+ 
+-        sort_keys: Dict[str, int] = {}
+-        for name in layer_names:
+-            sort_keys[name] = self._layer_order[name]
+-
+         return self.tensorzip.get(
+             label=label or self.LABEL,
+             tensor_keys=layer_names,
+@@ -290,7 +307,7 @@ class KVStoreLocal:
+             description=description,
+             priorities=priorities,
+             bundle_id=bundle_id,
+-            sort_keys=sort_keys,
++            sort_keys=self._layer_order,
+         )
+ 
+     def set_bundles_priority(self, bundle_ids: List[int], priority: int) -> int:
+@@ -329,21 +346,22 @@ class KVStoreLocal:
+         label = label or self.LABEL
+         with self._evict_cond:
+             if self._evicting:
+-                keys = {f"{label}:{h}" for h in block_hashs}  # group keys, as Record.evict returns
++                keys = set()
++                for block_hash in block_hashs:
++                    keys.add(f"{label}:{block_hash}")
+                 self._evict_cond.wait_for(lambda: self._evicting.isdisjoint(keys))
+-            results = self.tensorzip.has(label=label, chunk_labels=block_hashs)
+             if self.has_only_mode:
+-                # Every hit, including those past the truncation point that the connector re-saves.
+-                self.tensorzip.record.touch(label, block_hashs)
++                results = self.tensorzip.has_and_touch(label=label, chunk_labels=block_hashs)
++            else:
++                results = self.tensorzip.has(label=label, chunk_labels=block_hashs)
+         if not truncate:
+             return results
+ 
+-        mask = np.array(results, dtype=np.bool_)
+-        idx = np.argmin(mask)
+-        if not mask[idx]:
+-            mask[idx + 1 :] = False
+-            results = mask.tolist()
+-
++        try:
++            first_miss = results.index(False)
++        except ValueError:
++            return results
++        results[first_miss + 1 :] = [False] * (len(results) - first_miss - 1)
+         return results
+ 
+     def stop(self):
+diff --git a/iaxl/remote_pool/kvstore_remote.py b/iaxl/remote_pool/kvstore_remote.py
+index 3226973..a8ce2c3 100644
+--- a/iaxl/remote_pool/kvstore_remote.py
++++ b/iaxl/remote_pool/kvstore_remote.py
+@@ -136,8 +136,11 @@ class KVStoreRemote:
+             self._mark_done(job_id, layer_idx)
+         return tasks
+ 
++    def prepare_put_batch(self, block_indices, block_hashs, label=None):
++        return None
++
+     def put(self, block_indices, block_hashs, layer_names=None, description="",
+-            label=None) -> Dict[str, RemoteTask]:
++            label=None, chunk_batch=None) -> Dict[str, RemoteTask]:
+         if not self.has_only_mode:
+             self._sync()  # attention kernels must have written kv_caches before the daemon READs
+         return self._xfer(rpc.PUT, block_indices, block_hashs, layer_names, description, "put", label=label)
+diff --git a/kvshrink/kvshrink_connector.py b/kvshrink/kvshrink_connector.py
+index cd9acea..97deeec 100644
+--- a/kvshrink/kvshrink_connector.py
++++ b/kvshrink/kvshrink_connector.py
+@@ -64,14 +64,15 @@ class ReqMeta:
+     async_load_layers: int = -1
+ 
+     def for_group(self, group_idx: int) -> tuple[list[int], list[str]]:
+-        pairs = [
+-            (block_id, block_hash)
+-            for block_id, block_hash in zip(
+-                self.block_ids[group_idx], self.block_hashes
+-            )
+-            if block_id != 0
+-        ]
+-        return [p[0] for p in pairs], [p[1] for p in pairs]
++        block_ids: list[int] = []
++        block_hashes: list[str] = []
++        for block_id, block_hash in zip(
++            self.block_ids[group_idx], self.block_hashes
++        ):
++            if block_id != 0:
++                block_ids.append(block_id)
++                block_hashes.append(block_hash)
++        return block_ids, block_hashes
+ 
+ 
+ @dataclass
+@@ -210,6 +211,10 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
+         self._reqs_to_save = RequestMetadata()
+         self._current_get_tasks: Optional[dict[str, Any]] = None
+         self._current_put_tasks: dict[ReqId, list[dict[str, Any]]] = {}
++        self._save_cache_meta: Optional[KVShrinkConnectorMetadata] = None
++        self._save_group_cache: dict[
++            tuple[ReqId, int], tuple[list[int], list[str], Any]
++        ] = {}
+         self._deferred_finished_req_ids: set[ReqId] = set()
+         self._last_layer_name: Optional[str] = None
+         # vLLM layer name -> KVStore key (the layer index as a string): short keys
+@@ -758,20 +763,39 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
+         if not isinstance(metadata, KVShrinkConnectorMetadata):
+             raise TypeError("Unexpected connector metadata")
+ 
++        if metadata is not self._save_cache_meta:
++            self._save_cache_meta = metadata
++            self._save_group_cache.clear()
++
++        store = self._store()
+         group_idx = self.layer_group[layer_name]
+         layer_keys = [self._layer_key[layer_name]]
+         for req_id, request in metadata.reqs_to_save.requests.items():
+-            block_ids, block_hashes = request.for_group(group_idx)
++            cache_key = (req_id, group_idx)
++            cached = self._save_group_cache.get(cache_key)
++            if cached is None:
++                block_ids, block_hashes = request.for_group(group_idx)
++                chunk_batch = (
++                    store.prepare_put_batch(block_ids, block_hashes)
++                    if block_ids
++                    else None
++                )
++                cached = (block_ids, block_hashes, chunk_batch)
++                self._save_group_cache[cache_key] = cached
++            block_ids, block_hashes, chunk_batch = cached
+             if not block_ids:
+                 continue
+-            tasks = self._store().put(
++            tasks = store.put(
+                 block_indices=block_ids,
+                 block_hashs=block_hashes,
+                 layer_names=layer_keys,
++                chunk_batch=chunk_batch,
+             )
+             self._current_put_tasks.setdefault(req_id, []).append(tasks)
+ 
+     def wait_for_save(self) -> None:
++        self._save_cache_meta = None
++        self._save_group_cache.clear()
+         # Mamba layers have no save hook: submit their states after forward.
+         if self._connector_metadata is None or not self.has_mamba:
+             return
