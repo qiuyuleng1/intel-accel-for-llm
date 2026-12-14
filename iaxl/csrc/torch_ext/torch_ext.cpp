@@ -121,6 +121,37 @@ std::vector<std::vector<int64_t>> extract_nested_int64_list(py::handle obj) {
     return out;
 }
 
+std::vector<bool> extract_bool_list(py::handle obj) {
+    PyObject *seq = PySequence_Fast(obj.ptr(), "expected a sequence of booleans");
+    if (!seq)
+        throw py::error_already_set();
+    PyObjectGuard guard{seq};
+    const Py_ssize_t n = PySequence_Fast_GET_SIZE(seq);
+    PyObject **items = PySequence_Fast_ITEMS(seq);
+    std::vector<bool> out;
+    out.reserve(static_cast<size_t>(n));
+    for (Py_ssize_t i = 0; i < n; ++i) {
+        int truth = PyObject_IsTrue(items[i]);
+        if (truth == -1)
+            throw py::error_already_set();
+        out.push_back(truth != 0);
+    }
+    return out;
+}
+
+py::list bool_vector_to_pylist(const std::vector<bool> &values) {
+    const Py_ssize_t n = static_cast<Py_ssize_t>(values.size());
+    PyObject *list = PyList_New(n);
+    if (!list)
+        throw py::error_already_set();
+    for (Py_ssize_t i = 0; i < n; ++i) {
+        PyObject *item = values[static_cast<size_t>(i)] ? Py_True : Py_False;
+        Py_INCREF(item);
+        PyList_SET_ITEM(list, i, item);
+    }
+    return py::reinterpret_steal<py::list>(list);
+}
+
 } // namespace
 
 PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
@@ -275,6 +306,66 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         .def("unzip_is_complete", &Context::unzip_is_complete,
              "Check if unzip OMP work complete (non-blocking)",
              py::call_guard<py::gil_scoped_release>());
+
+    py::class_<Context::ChunkBatch>(m, "ChunkBatch");
+
+    m.def(
+        "prepare_chunk_batch",
+        [](const kv_pool::Mem &mem, const std::string &label, py::object chunk_labels_obj,
+           py::object chunk_indices_obj) {
+            std::vector<std::string> chunk_labels = extract_string_list(chunk_labels_obj);
+            std::vector<int64_t> chunk_indices = extract_int64_list(chunk_indices_obj);
+
+            py::gil_scoped_release release;
+            return Context::prepare_chunk_batch(mem, label, std::move(chunk_labels),
+                                                std::move(chunk_indices));
+        },
+        py::arg("cache"), py::arg("label"), py::arg("chunk_labels"), py::arg("chunk_indices"));
+
+    m.def(
+        "put_to_mem_batch",
+        [](py::object contexts_obj, kv_pool::Mem &mem, const Context::ChunkBatch &batch,
+           py::object tensor_keys_obj, py::object cpu_block_indices_list_obj,
+           py::object compress_flags_obj) {
+            std::vector<Context *> contexts = extract_context_list(contexts_obj);
+            std::vector<std::string> tensor_keys = extract_string_list(tensor_keys_obj);
+            std::vector<std::vector<int64_t>> cpu_block_indices_per_layer;
+            if (!cpu_block_indices_list_obj.is_none()) {
+                cpu_block_indices_per_layer =
+                    extract_nested_int64_list(cpu_block_indices_list_obj);
+            }
+            std::vector<bool> compress_flags = extract_bool_list(compress_flags_obj);
+
+            py::gil_scoped_release release;
+            Context::put_to_mem_batch(contexts, mem, batch, tensor_keys,
+                                      std::move(cpu_block_indices_per_layer), compress_flags);
+        },
+        py::arg("contexts"), py::arg("cache"), py::arg("batch"), py::arg("tensor_keys"),
+        py::arg("cpu_block_indices_list"), py::arg("compress_flags"));
+
+    m.def(
+        "unzip_from_mem_batch_prepared",
+        [](py::object contexts_obj, kv_pool::Mem &mem, const Context::ChunkBatch &batch,
+           py::object tensor_keys_obj, py::object cpu_block_indices_list_obj,
+           py::object priorities_obj, uint64_t bundle_id, py::object sort_keys_obj) {
+            std::vector<Context *> contexts = extract_context_list(contexts_obj);
+            std::vector<std::string> tensor_keys = extract_string_list(tensor_keys_obj);
+            std::vector<std::vector<int64_t>> cpu_block_indices_per_layer;
+            if (!cpu_block_indices_list_obj.is_none()) {
+                cpu_block_indices_per_layer =
+                    extract_nested_int64_list(cpu_block_indices_list_obj);
+            }
+            std::vector<int> priorities = extract_int_list(priorities_obj);
+            std::vector<int64_t> sort_keys = extract_int64_list(sort_keys_obj);
+
+            py::gil_scoped_release release;
+            Context::unzip_from_mem_batch(contexts, mem, batch, tensor_keys,
+                                          std::move(cpu_block_indices_per_layer), priorities,
+                                          bundle_id, sort_keys);
+        },
+        py::arg("contexts"), py::arg("cache"), py::arg("batch"), py::arg("tensor_keys"),
+        py::arg("cpu_block_indices_list"), py::arg("priorities"), py::arg("bundle_id") = 0,
+        py::arg("sort_keys"));
 
     m.def(
         "unzip_from_mem_batch",
@@ -667,8 +758,8 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
              py::arg("sqlite_path"), py::arg("cleanup_unpersisted") = false)
         .def(
             "submit",
-            [](kv_pool::Record &self, const std::string &label,
-               const std::vector<std::string> &chunk_labels) {
+            [](kv_pool::Record &self, const std::string &label, py::object chunk_labels_obj) {
+                std::vector<std::string> chunk_labels = extract_string_list(chunk_labels_obj);
                 py::gil_scoped_release release;
                 self.submit(label, chunk_labels);
             },
@@ -676,8 +767,8 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
             py::arg("chunk_labels"))
         .def(
             "touch",
-            [](kv_pool::Record &self, const std::string &label,
-               const std::vector<std::string> &chunk_labels) {
+            [](kv_pool::Record &self, const std::string &label, py::object chunk_labels_obj) {
+                std::vector<std::string> chunk_labels = extract_string_list(chunk_labels_obj);
                 py::gil_scoped_release release;
                 self.touch(label, chunk_labels);
             },
@@ -717,12 +808,30 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
             "Wait for all pending tasks to complete (thread-safe)")
         .def(
             "has",
-            [](kv_pool::Record &self, const std::string &label,
-               const std::vector<std::string> &chunk_labels) {
-                py::gil_scoped_release release;
-                return self.has(label, chunk_labels);
+            [](kv_pool::Record &self, const std::string &label, py::object chunk_labels_obj) {
+                std::vector<std::string> chunk_labels = extract_string_list(chunk_labels_obj);
+                std::vector<bool> results;
+                {
+                    py::gil_scoped_release release;
+                    results = self.has(label, chunk_labels);
+                }
+                return bool_vector_to_pylist(results);
             },
             "Check if chunk groups exist in SQLite (syncs pending writes first).\n"
+            "Returns one bool per chunk_label.",
+            py::arg("label"), py::arg("chunk_labels"))
+        .def(
+            "has_and_touch",
+            [](kv_pool::Record &self, const std::string &label, py::object chunk_labels_obj) {
+                std::vector<std::string> chunk_labels = extract_string_list(chunk_labels_obj);
+                std::vector<bool> results;
+                {
+                    py::gil_scoped_release release;
+                    results = self.has_and_touch(label, chunk_labels);
+                }
+                return bool_vector_to_pylist(results);
+            },
+            "Check if chunk groups exist in SQLite and asynchronously touch all hits.\n"
             "Returns one bool per chunk_label.",
             py::arg("label"), py::arg("chunk_labels"))
         .def(

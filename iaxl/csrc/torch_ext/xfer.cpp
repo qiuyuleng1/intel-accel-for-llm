@@ -8,22 +8,31 @@
 
 void Context::xfer_chunks_batch(const std::vector<int64_t> &chunk_indices,
                                 const std::vector<int64_t> &cpu_block_indices) {
-    PROFILE_SCOPE_FMT("xfer_chunks_batch(%s,stream=%llu,n=%zu,i0=%ld)", name_.c_str(), stream_id_,
-                      chunk_indices.size(), chunk_indices[0]);
     IAXL_CHECK(chunk_indices.size() == cpu_block_indices.size(),
                "xfer_chunks_batch: chunk_indices and cpu_block_indices must have the same length");
     pool_->check_indices(chunk_indices);
     cpu_pool_.check_indices(cpu_block_indices);
 
+    auto shared_chunk_indices = std::make_shared<const std::vector<int64_t>>(chunk_indices);
+    auto shared_cpu_indices = std::make_shared<const std::vector<int64_t>>(cpu_block_indices);
+    xfer_chunks_batch_shared(std::move(shared_chunk_indices), std::move(shared_cpu_indices));
+}
+
+void Context::xfer_chunks_batch_shared(
+    std::shared_ptr<const std::vector<int64_t>> chunk_indices,
+    std::shared_ptr<const std::vector<int64_t>> cpu_block_indices) {
+    PROFILE_SCOPE_FMT("xfer_chunks_batch(%s,stream=%llu,n=%zu,i0=%ld)", name_.c_str(), stream_id_,
+                      chunk_indices->size(), (*chunk_indices)[0]);
     const bool h2d = (direction_ == GpuTransferDirection::H2D);
     auto x = xctx_;
     auto ops = ops_;
 
-    queue_->submit([=, this, chunk_indices = chunk_indices, cpu_block_indices = cpu_block_indices]() {
+    queue_->submit([this, h2d, x, ops, chunk_indices = std::move(chunk_indices),
+                    cpu_block_indices = std::move(cpu_block_indices)]() {
         PROFILE_SCOPE_FMT("xfer_chunks_batch(%s,stream=%llu,n=%zu,i0=%ld)", name_.c_str(),
-                          stream_id_, chunk_indices.size(), chunk_indices[0]);
-        xfer_metrics_begin(chunk_indices.size() * pool_->page_bytes);
-        ops->copy_chunks_batch(x, chunk_indices, cpu_pool_.block_ptrs(cpu_block_indices), h2d);
+                          stream_id_, chunk_indices->size(), (*chunk_indices)[0]);
+        xfer_metrics_begin(chunk_indices->size() * pool_->page_bytes);
+        ops->copy_chunks_batch(x, *chunk_indices, cpu_pool_.block_ptrs(*cpu_block_indices), h2d);
     });
 }
 

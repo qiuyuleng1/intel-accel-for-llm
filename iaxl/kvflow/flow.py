@@ -116,6 +116,7 @@ class KVFlow:
 
         self.chunk_pool: Optional[StagingPool] = None
         self._registered: List[str] = []  # KV pools registered by this instance
+        self._page_bytes: Dict[str, int] = {}
         self._pending_puts: Dict[int, Task] = {}
         self._pending_gets: Dict[int, Task] = {}
 
@@ -191,23 +192,78 @@ class KVFlow:
         for name in self._registered:
             _iqt.unregister_kv_pool(name)
         self._registered.clear()
+        self._page_bytes.clear()
+
+    def _get_page_bytes(self, tensor_key: str) -> int:
+        page_bytes = self._page_bytes.get(tensor_key)
+        if page_bytes is None:
+            page_bytes = _iqt.get_kv_pool(tensor_key).page_bytes
+            self._page_bytes[tensor_key] = page_bytes
+        return page_bytes
+
+    def _reap_completed_tasks(self) -> int:
+        reaped = 0
+        if self._pending_puts:
+            done_put_ids: List[int] = []
+            for task_id, task in self._pending_puts.items():
+                if task.ctx is None or task.ctx.zip_is_complete():
+                    done_put_ids.append(task_id)
+            for task_id in done_put_ids:
+                task = self._pending_puts.pop(task_id)
+                if task.ctx is not None:
+                    task.ctx.zip_wait()
+                    task.ctx = None
+                if task.allocation is not None:
+                    self.chunk_pool.release(task.allocation)
+                    task.allocation = None
+                reaped += 1
+
+        if self._pending_gets:
+            done_get_ids: List[int] = []
+            for task_id, task in self._pending_gets.items():
+                if task.ctx is None or (
+                    task.ctx.unzip_is_complete() and task.ctx.xfer_is_complete()
+                ):
+                    done_get_ids.append(task_id)
+            for task_id in done_get_ids:
+                task = self._pending_gets.pop(task_id)
+                if task.ctx is not None:
+                    task.ctx.unzip_wait()
+                    task.ctx.xfer_wait()
+                    task.ctx = None
+                if task.allocation is not None:
+                    self.chunk_pool.release(task.allocation)
+                    task.allocation = None
+                reaped += 1
+
+        return reaped
 
     def _allocate(self, count: int, tensor_key: str) -> StagingAlloc:
-        # Layers may have different page sizes; the pool was registered by name (here or rpc.py).
-        page_bytes = _iqt.get_kv_pool(tensor_key).page_bytes
-        rounds, start = 0, 0.0
-        while (allocation := self.chunk_pool.allocate(count, page_bytes)) is None:
+        page_bytes = self._get_page_bytes(tensor_key)
+        allocation = self.chunk_pool.allocate(count, page_bytes)
+        if allocation is not None:
+            return allocation
+
+        rounds = 0
+        start = 0.0
+        while allocation is None:
             if not (self._pending_puts or self._pending_gets):
-                raise RuntimeError(f"StagingPool exhausted: need {count}, {self.chunk_pool.status()}")
+                raise RuntimeError(
+                    f"StagingPool exhausted: need {count}, {self.chunk_pool.status()}"
+                )
             if rounds == 1:
                 start = time.perf_counter()
             rounds += 1
-            for wait_fn, pending in ((self.put_wait, self._pending_puts), (self.get_wait, self._pending_gets)):
-                for task in list(pending.values()):
-                    wait_fn({task.tensor_key: task}, wait=False)
+            reaped = self._reap_completed_tasks()
+            if reaped > 0:
+                allocation = self.chunk_pool.allocate(count, page_bytes)
         if rounds > 1:
-            logger.warning("StagingPool exhausted: waited %.3f ms (%d rounds) for %d blocks",
-                           (time.perf_counter() - start) * 1e3, rounds, count)
+            logger.warning(
+                "StagingPool exhausted: waited %.3f ms (%d rounds) for %d blocks",
+                (time.perf_counter() - start) * 1e3,
+                rounds,
+                count,
+            )
         return allocation
 
     def _create_ctx(self, tensor_key: str, direction, description, work_stream):
@@ -216,14 +272,20 @@ class KVFlow:
         cpu_pool = tensor_key if self._in_place else self.chunk_pool.NAME
         return Context.create(tensor_key, cpu_pool, direction, description, work_stream=work_stream)
 
+    def prepare_chunk_batch(
+        self,
+        label: str,
+        chunk_indices: List[int],
+        chunk_labels: List[str],
+    ) -> Any:
+        assert chunk_indices, "chunk_indices must not be empty"
+        assert len(chunk_indices) == len(chunk_labels), (
+            "chunk_indices and chunk_labels must have the same length"
+        )
+        return _iqt.prepare_chunk_batch(self.mem, label, chunk_labels, chunk_indices)
+
     @profile_func(
-        lambda self,
-        label,
-        tensor_keys,
-        chunk_indices,
-        chunk_labels,
-        description="",
-        skip_compression_count=0: (
+        lambda self, label, tensor_keys, chunk_indices, chunk_labels, description="", **_: (
             f"({description},count={len(chunk_indices)})"
         )
     )
@@ -235,6 +297,7 @@ class KVFlow:
         chunk_labels: List[str],
         description: str = "",
         skip_compression_count: int = 0,
+        chunk_batch: Any = None,
     ) -> Dict[str, Task]:
         """tensor_keys: names of registered KV pools (one per layer)."""
 
@@ -245,10 +308,40 @@ class KVFlow:
             "chunk_indices and chunk_labels must have the same length"
         )
 
-        results = {}
-        first_tensor = True
+        if chunk_batch is None:
+            chunk_batch = self.prepare_chunk_batch(label, chunk_indices, chunk_labels)
+
+        results: Dict[str, Task] = {}
         num_chunks = len(chunk_indices)
 
+        batch_contexts: List[Context] = []
+        batch_tensor_keys: List[str] = []
+        batch_allocations: List[StagingAlloc] = []
+        batch_compress: List[bool] = []
+        batch_tasks: List[Task] = []
+
+        def flush_batch() -> None:
+            if not batch_contexts:
+                return
+            cpu_blocks_arg = None if self._in_place else batch_allocations
+            _iqt.put_to_mem_batch(
+                batch_contexts,
+                self.mem,
+                chunk_batch,
+                batch_tensor_keys,
+                cpu_blocks_arg,
+                batch_compress,
+            )
+            if not self._in_place:
+                for task_item in batch_tasks:
+                    self._pending_puts[id(task_item)] = task_item
+            batch_contexts.clear()
+            batch_tensor_keys.clear()
+            batch_allocations.clear()
+            batch_compress.clear()
+            batch_tasks.clear()
+
+        first_tensor = True
         for tensor_index, tensor_key in enumerate(tensor_keys):
             ctx = self._create_ctx(
                 tensor_key, GpuTransferDirection.D2H, description, work_stream=self.put_stream
@@ -257,27 +350,31 @@ class KVFlow:
                 if self.device_type is not None:
                     ctx.xfer_wait_cur_stream(sync_cur_stream=True)
                 first_tensor = False
-            if self._in_place:
-                blocks = chunk_indices
-            else:
-                allocation = self._allocate(num_chunks, tensor_key)
-                blocks = allocation.indices
-                ctx.xfer_chunks_batch(chunk_indices, blocks)
-            ctx.xfer_finish()
+            allocation: Optional[StagingAlloc] = None
+            if not self._in_place:
+                page_bytes = self._get_page_bytes(tensor_key)
+                allocation = self.chunk_pool.allocate(num_chunks, page_bytes)
+                if allocation is None:
+                    flush_batch()
+                    allocation = self._allocate(num_chunks, tensor_key)
 
             compress = tensor_index >= skip_compression_count
-            ctx.zip_to_mem(self.mem, label, tensor_key, chunk_labels, blocks, compress)
-
-            results[tensor_key] = task = Task(
+            task = Task(
                 ctx=ctx,
-                allocation=None if self._in_place else allocation,
+                allocation=allocation,
                 label=label,
                 tensor_key=tensor_key,
                 chunk_labels=chunk_labels,
             )
-            if not self._in_place:
-                self._pending_puts[id(task)] = task
+            results[tensor_key] = task
+            batch_contexts.append(ctx)
+            batch_tensor_keys.append(tensor_key)
+            if allocation is not None:
+                batch_allocations.append(allocation)
+            batch_compress.append(compress)
+            batch_tasks.append(task)
 
+        flush_batch()
         return results
 
     @profile_func(lambda self, put_results, *_: f"(count={len(put_results)})")
@@ -348,6 +445,7 @@ class KVFlow:
 
         results: Dict[str, Task] = {}
         num_chunks = len(chunk_indices)
+        chunk_batch = self.prepare_chunk_batch(label, chunk_indices, chunk_labels)
 
         batch_contexts: List[Context] = []
         batch_tensor_keys: List[str] = []
@@ -360,13 +458,11 @@ class KVFlow:
             if not batch_contexts:
                 return
             cpu_blocks_arg = None if self._in_place else batch_allocations
-            _iqt.unzip_from_mem_batch(
+            _iqt.unzip_from_mem_batch_prepared(
                 batch_contexts,
                 self.mem,
-                label,
+                chunk_batch,
                 batch_tensor_keys,
-                chunk_labels,
-                chunk_indices,
                 cpu_blocks_arg,
                 batch_priorities,
                 bundle_id,
@@ -393,7 +489,7 @@ class KVFlow:
                 first_tensor = False
             allocation: Optional[StagingAlloc] = None
             if not self._in_place:
-                page_bytes = _iqt.get_kv_pool(tensor_key).page_bytes
+                page_bytes = self._get_page_bytes(tensor_key)
                 allocation = self.chunk_pool.allocate(num_chunks, page_bytes)
                 if allocation is None:
                     flush_batch()
@@ -494,6 +590,11 @@ class KVFlow:
 
         assert self.record is not None
         return self.record.has(label, chunk_labels)
+
+    @profile_func(lambda self, label, chunk_labels: f"(count={len(chunk_labels)})")
+    def has_and_touch(self, label: str, chunk_labels: List[str]) -> List[bool]:
+        assert self.record is not None
+        return self.record.has_and_touch(label, chunk_labels)
 
     def stop(self):
         logger.info("Stopping...")

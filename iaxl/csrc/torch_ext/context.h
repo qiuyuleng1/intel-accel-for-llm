@@ -74,6 +74,8 @@ class Context {
     // pool_[chunk_indices[i]] <-> cpu_pool_[cpu_block_indices[i]] (async).
     void xfer_chunks_batch(const std::vector<int64_t> &chunk_indices,
                            const std::vector<int64_t> &cpu_block_indices);
+    void xfer_chunks_batch_shared(std::shared_ptr<const std::vector<int64_t>> chunk_indices,
+                                  std::shared_ptr<const std::vector<int64_t>> cpu_block_indices);
     void xfer_finish();
     void xfer_wait();
     bool xfer_is_complete();
@@ -82,9 +84,26 @@ class Context {
     void xfer_wait_stream(kv_xfer::event_t wait_event);
     bool xfer_wait_stream(pybind11::object cur_stream);
 
+    struct ChunkBatch {
+        std::shared_ptr<kv_pool::Mem::LookupCache> lookup_cache;
+        std::shared_ptr<const std::vector<int64_t>> chunk_indices;
+        int64_t min_chunk_idx = 0;
+        int64_t max_chunk_idx = 0;
+    };
+
+    static ChunkBatch prepare_chunk_batch(const kv_pool::Mem &mem, const std::string &label,
+                                          std::vector<std::string> chunk_labels,
+                                          std::vector<int64_t> chunk_indices);
+
     void zip_to_mem(kv_pool::Mem &mem, const std::string &label, const std::string &tensor_key,
                     const std::vector<std::string> &chunk_labels,
                     const std::vector<int64_t> &cpu_block_indices, bool compress = true);
+
+    static void put_to_mem_batch(const std::vector<Context *> &contexts, kv_pool::Mem &mem,
+                                 const ChunkBatch &batch,
+                                 const std::vector<std::string> &tensor_keys,
+                                 std::vector<std::vector<int64_t>> cpu_block_indices_per_layer,
+                                 const std::vector<bool> &compress_flags);
 
     // priority / bundle_id / sort_key go to TaskQueue::submit() of the decompression task.
     void unzip_from_mem(kv_pool::Mem &mem, const std::string &label, const std::string &tensor_key,
@@ -93,6 +112,13 @@ class Context {
                         const std::vector<int64_t> &cpu_block_indices,
                         int priority = TaskQueue::PRIORITY_HIGH, uint64_t bundle_id = 0,
                         int64_t sort_key = -1);
+
+    static void unzip_from_mem_batch(
+        const std::vector<Context *> &contexts, kv_pool::Mem &mem, const ChunkBatch &batch,
+        const std::vector<std::string> &tensor_keys,
+        std::vector<std::vector<int64_t>> cpu_block_indices_per_layer,
+        const std::vector<int> &priorities, uint64_t bundle_id,
+        const std::vector<int64_t> &sort_keys);
 
     static void unzip_from_mem_batch(
         const std::vector<Context *> &contexts, kv_pool::Mem &mem, const std::string &label,

@@ -64,14 +64,15 @@ class ReqMeta:
     async_load_layers: int = -1
 
     def for_group(self, group_idx: int) -> tuple[list[int], list[str]]:
-        pairs = [
-            (block_id, block_hash)
-            for block_id, block_hash in zip(
-                self.block_ids[group_idx], self.block_hashes
-            )
-            if block_id != 0
-        ]
-        return [p[0] for p in pairs], [p[1] for p in pairs]
+        block_ids: list[int] = []
+        block_hashes: list[str] = []
+        for block_id, block_hash in zip(
+            self.block_ids[group_idx], self.block_hashes
+        ):
+            if block_id != 0:
+                block_ids.append(block_id)
+                block_hashes.append(block_hash)
+        return block_ids, block_hashes
 
 
 @dataclass
@@ -210,6 +211,10 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
         self._reqs_to_save = RequestMetadata()
         self._current_get_tasks: Optional[dict[str, Any]] = None
         self._current_put_tasks: dict[ReqId, list[dict[str, Any]]] = {}
+        self._save_cache_meta: Optional[KVShrinkConnectorMetadata] = None
+        self._save_group_cache: dict[
+            tuple[ReqId, int], tuple[list[int], list[str], Any]
+        ] = {}
         self._deferred_finished_req_ids: set[ReqId] = set()
         self._last_layer_name: Optional[str] = None
         # vLLM layer name -> KVStore key (the layer index as a string): short keys
@@ -758,20 +763,39 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
         if not isinstance(metadata, KVShrinkConnectorMetadata):
             raise TypeError("Unexpected connector metadata")
 
+        if metadata is not self._save_cache_meta:
+            self._save_cache_meta = metadata
+            self._save_group_cache.clear()
+
+        store = self._store()
         group_idx = self.layer_group[layer_name]
         layer_keys = [self._layer_key[layer_name]]
         for req_id, request in metadata.reqs_to_save.requests.items():
-            block_ids, block_hashes = request.for_group(group_idx)
+            cache_key = (req_id, group_idx)
+            cached = self._save_group_cache.get(cache_key)
+            if cached is None:
+                block_ids, block_hashes = request.for_group(group_idx)
+                chunk_batch = (
+                    store.prepare_put_batch(block_ids, block_hashes)
+                    if block_ids
+                    else None
+                )
+                cached = (block_ids, block_hashes, chunk_batch)
+                self._save_group_cache[cache_key] = cached
+            block_ids, block_hashes, chunk_batch = cached
             if not block_ids:
                 continue
-            tasks = self._store().put(
+            tasks = store.put(
                 block_indices=block_ids,
                 block_hashs=block_hashes,
                 layer_names=layer_keys,
+                chunk_batch=chunk_batch,
             )
             self._current_put_tasks.setdefault(req_id, []).append(tasks)
 
     def wait_for_save(self) -> None:
+        self._save_cache_meta = None
+        self._save_group_cache.clear()
         # Mamba layers have no save hook: submit their states after forward.
         if self._connector_metadata is None or not self.has_mamba:
             return

@@ -9,7 +9,7 @@ import threading
 import time
 import torch
 import numpy as np
-from typing import Dict, List, Mapping, Optional, Set, TYPE_CHECKING, Union, cast
+from typing import Any, Dict, List, Mapping, Optional, Set, TYPE_CHECKING, Union, cast
 import psutil
 from ..envs import envs
 from ..kvflow import KVFlow, Task, get_accelerator_device
@@ -200,6 +200,22 @@ class KVStoreLocal:
                 target=self._monitor_loop, name="iaxl-monitor", daemon=True
             ).start()
 
+    def prepare_put_batch(
+        self,
+        block_indices: List[int],
+        block_hashs: List[str],
+        label: Optional[str] = None,
+    ) -> Any:
+        if self.has_only_mode:
+            raise RuntimeError(
+                "prepare_put_batch() not available in has-only mode (kv_caches not provided)"
+            )
+        return self.tensorzip.prepare_chunk_batch(
+            label=label or self.LABEL,
+            chunk_indices=block_indices,
+            chunk_labels=block_hashs,
+        )
+
     def put(
         self,
         block_indices: List[int],
@@ -207,6 +223,7 @@ class KVStoreLocal:
         layer_names: Optional[List[str]] = None,
         description: str = "",
         label: Optional[str] = None,
+        chunk_batch: Any = None,
     ) -> Dict[str, Task]:
         # A non-default label is its own namespace: each block hash gets one
         # more EntryGroup and record row.
@@ -223,7 +240,10 @@ class KVStoreLocal:
         # a single layer / subset (layerwise async), where flow compares against the
         # per-call tensor index. Rebase onto this call's first layer so "skip the
         # first N layers" holds regardless of how puts are batched.
-        base = self.layer_names.index(layer_names[0])
+        first_layer = layer_names[0]
+        if first_layer not in self._layer_order:
+            raise ValueError(f"{first_layer!r} is not in layer_names")
+        base = self._layer_order[first_layer]
         local_skip = max(0, self.skip_compression_count - base)
 
         result = self.tensorzip.put(
@@ -233,6 +253,7 @@ class KVStoreLocal:
             chunk_labels=block_hashs,
             description=description,
             skip_compression_count=local_skip,
+            chunk_batch=chunk_batch,
         )
 
         if label is not None or self.layer_names[-1] in layer_names:
@@ -278,10 +299,6 @@ class KVStoreLocal:
         if layer_names is None:
             layer_names = self.layer_names
 
-        sort_keys: Dict[str, int] = {}
-        for name in layer_names:
-            sort_keys[name] = self._layer_order[name]
-
         return self.tensorzip.get(
             label=label or self.LABEL,
             tensor_keys=layer_names,
@@ -290,7 +307,7 @@ class KVStoreLocal:
             description=description,
             priorities=priorities,
             bundle_id=bundle_id,
-            sort_keys=sort_keys,
+            sort_keys=self._layer_order,
         )
 
     def set_bundles_priority(self, bundle_ids: List[int], priority: int) -> int:
@@ -329,21 +346,22 @@ class KVStoreLocal:
         label = label or self.LABEL
         with self._evict_cond:
             if self._evicting:
-                keys = {f"{label}:{h}" for h in block_hashs}  # group keys, as Record.evict returns
+                keys = set()
+                for block_hash in block_hashs:
+                    keys.add(f"{label}:{block_hash}")
                 self._evict_cond.wait_for(lambda: self._evicting.isdisjoint(keys))
-            results = self.tensorzip.has(label=label, chunk_labels=block_hashs)
             if self.has_only_mode:
-                # Every hit, including those past the truncation point that the connector re-saves.
-                self.tensorzip.record.touch(label, block_hashs)
+                results = self.tensorzip.has_and_touch(label=label, chunk_labels=block_hashs)
+            else:
+                results = self.tensorzip.has(label=label, chunk_labels=block_hashs)
         if not truncate:
             return results
 
-        mask = np.array(results, dtype=np.bool_)
-        idx = np.argmin(mask)
-        if not mask[idx]:
-            mask[idx + 1 :] = False
-            results = mask.tolist()
-
+        try:
+            first_miss = results.index(False)
+        except ValueError:
+            return results
+        results[first_miss + 1 :] = [False] * (len(results) - first_miss - 1)
         return results
 
     def stop(self):

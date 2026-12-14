@@ -239,6 +239,9 @@ class Record {
 
     std::vector<bool> has(const std::string &label, const std::vector<std::string> &chunk_labels);
 
+    std::vector<bool> has_and_touch(const std::string &label,
+                                    const std::vector<std::string> &chunk_labels);
+
     void shutdown();
 
     size_t pending_count() const;
@@ -322,10 +325,14 @@ class Mem {
 
     struct LookupCache;
 
-    static std::shared_ptr<LookupCache> create_lookup_cache(std::string label,
-                                                            std::vector<std::string> chunk_ids);
+    std::shared_ptr<LookupCache> create_lookup_cache(std::string label,
+                                                     std::vector<std::string> chunk_ids) const;
     static const std::string &lookup_cache_label(const LookupCache &lookup_cache);
     static const std::vector<std::string> &lookup_cache_chunk_ids(const LookupCache &lookup_cache);
+
+    void put_cached(LookupCache &lookup_cache, const std::string &tensor_key,
+                    std::vector<char *> &&data_ptrs, const std::vector<size_t> &sizes,
+                    const std::vector<size_t> &unzip_sizes = {});
 
     // Looks up label:chunk_id:tensor_key for every chunk_id without building full labels.
     std::vector<std::pair<const char *, size_t>> get(const std::string &label,
