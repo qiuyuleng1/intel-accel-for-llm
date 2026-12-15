@@ -17,7 +17,7 @@ from ..utils.profiler import (
 )
 from ..envs import envs
 from ..torch_ext import Record
-from ..torch_ext import Context, GpuTransferDirection, StagingAlloc
+from ..torch_ext import Context, GpuTransferDirection, StagingAlloc, ChunkBatch
 from ..torch_ext import StagingPool
 from ..torch_ext import Mem, Storage
 from ..torch_ext import task_queue_set_bundles_priority, task_queue_sort_priority_level
@@ -223,7 +223,8 @@ class KVFlow:
         chunk_indices,
         chunk_labels,
         description="",
-        skip_compression_count=0: (
+        skip_compression_count=0,
+        chunk_batch=None: (
             f"({description},count={len(chunk_indices)})"
         )
     )
@@ -235,8 +236,10 @@ class KVFlow:
         chunk_labels: List[str],
         description: str = "",
         skip_compression_count: int = 0,
+        chunk_batch: Optional[ChunkBatch] = None,
     ) -> Dict[str, Task]:
-        """tensor_keys: names of registered KV pools (one per layer)."""
+        """tensor_keys: names of registered KV pools (one per layer).
+        chunk_batch: ChunkBatch of label / chunk_labels / chunk_indices reused across calls (None: built here)."""
 
         self._ensure_streams()
         assert tensor_keys, "tensor_keys must not be empty"
@@ -244,6 +247,9 @@ class KVFlow:
         assert len(chunk_indices) == len(chunk_labels), (
             "chunk_indices and chunk_labels must have the same length"
         )
+
+        if chunk_batch is None:
+            chunk_batch = ChunkBatch(label, chunk_labels, chunk_indices)
 
         results = {}
         first_tensor = True
@@ -258,15 +264,14 @@ class KVFlow:
                     ctx.xfer_wait_cur_stream(sync_cur_stream=True)
                 first_tensor = False
             if self._in_place:
-                blocks = chunk_indices
+                allocation = None
             else:
                 allocation = self._allocate(num_chunks, tensor_key)
-                blocks = allocation.indices
-                ctx.xfer_chunks_batch(chunk_indices, blocks)
+                ctx.xfer_chunks_batch(chunk_batch, allocation)
             ctx.xfer_finish()
 
             compress = tensor_index >= skip_compression_count
-            ctx.zip_to_mem(self.mem, label, tensor_key, chunk_labels, blocks, compress)
+            ctx.zip_to_mem(self.mem, chunk_batch, tensor_key, allocation, compress)
 
             results[tensor_key] = task = Task(
                 ctx=ctx,
@@ -348,6 +353,7 @@ class KVFlow:
 
         results = {}
         num_chunks = len(chunk_indices)
+        chunk_batch = ChunkBatch(label, chunk_labels, chunk_indices)
 
         first_tensor = True
         for tensor_key in tensor_keys:
@@ -359,16 +365,13 @@ class KVFlow:
                     ctx.xfer_wait_cur_stream()
                 first_tensor = False
             allocation = None if self._in_place else self._allocate(num_chunks, tensor_key)
-            blocks = chunk_indices if self._in_place else allocation.indices
             priority = 0 if priorities is None else priorities[tensor_key]
             sort_key = -1 if sort_keys is None else sort_keys[tensor_key]
             ctx.unzip_from_mem(
                 self.mem,
-                label,
+                chunk_batch,
                 tensor_key,
-                chunk_labels,
-                chunk_indices,
-                blocks,
+                allocation,
                 priority=priority,
                 bundle_id=bundle_id,
                 sort_key=sort_key,

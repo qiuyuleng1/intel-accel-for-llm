@@ -136,8 +136,11 @@ class KVStoreRemote:
             self._mark_done(job_id, layer_idx)
         return tasks
 
+    def prepare_put_batch(self, block_indices, block_hashs, label=None):
+        return None
+
     def put(self, block_indices, block_hashs, layer_names=None, description="",
-            label=None) -> Dict[str, RemoteTask]:
+            label=None, chunk_batch=None) -> Dict[str, RemoteTask]:
         if not self.has_only_mode:
             self._sync()  # attention kernels must have written kv_caches before the daemon READs
         return self._xfer(rpc.PUT, block_indices, block_hashs, layer_names, description, "put", label=label)

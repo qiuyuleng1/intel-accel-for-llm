@@ -100,6 +100,11 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         },
         py::arg("name"), py::arg("block"));
 
+    py::class_<ChunkBatch, std::shared_ptr<ChunkBatch>>(
+        m, "ChunkBatch", "Chunk labels and block indices shared by the layers of one request")
+        .def(py::init<std::string, std::vector<std::string>, std::vector<int64_t>>(),
+             py::arg("label"), py::arg("chunk_labels"), py::arg("chunk_indices"));
+
     py::class_<Context>(m, "Context")
         .def_static(
             "create",
@@ -133,6 +138,13 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
              "Transfer pool[chunk_indices[i]] <-> cpu_pool[cpu_block_indices[i]] (async)",
              py::arg("chunk_indices"), py::arg("cpu_block_indices"),
              py::call_guard<py::gil_scoped_release>())
+        .def(
+            "xfer_chunks_batch",
+            [](Context &self, const ChunkBatch &batch, const kv_pool::StagingAlloc &allocation) {
+                self.xfer_chunks_batch(batch.chunk_indices, allocation.indices);
+            },
+            "Transfer pool[batch.chunk_indices[i]] <-> cpu_pool[allocation.indices[i]] (async)",
+            py::arg("batch"), py::arg("allocation"), py::call_guard<py::gil_scoped_release>())
         .def("xfer_finish", &Context::xfer_finish, "Record GPU event after all transfers (async)",
              py::call_guard<py::gil_scoped_release>())
         .def("xfer_wait", &Context::xfer_wait, "Wait for raw transfers to complete",
@@ -142,18 +154,20 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
              py::call_guard<py::gil_scoped_release>())
         .def("zip_to_mem", &Context::zip_to_mem,
              "Compress CPU pool blocks and store in cache (async via omp_queue).\n"
+             "allocation: staging slots of the blocks (None: the KV pool is staged in place).\n"
              "Call zip_wait() to block until done.",
-             py::arg("cache"), py::arg("label"), py::arg("tensor_key"), py::arg("chunk_labels"),
-             py::arg("cpu_block_indices"), py::arg("compress") = true,
+             py::arg("cache"), py::arg("batch").none(false), py::arg("tensor_key"),
+             py::arg("allocation"), py::arg("compress") = true,
              py::call_guard<py::gil_scoped_release>())
         .def("unzip_from_mem", &Context::unzip_from_mem,
              "Retrieve from cache, decompress into CPU pool blocks, and H2D transfer (async).\n"
+             "allocation: staging slots of the blocks (None: the KV pool is staged in place).\n"
              "priority: OMP-Main level 0..3 (0 = most urgent); bundle_id: for\n"
              "task_queue_set_bundles_priority(), sort_key: for task_queue_sort_priority_level()\n"
              "(0 / -1 = none).\n"
              "Call unzip_wait() + xfer_wait() to block until done.",
-             py::arg("cache"), py::arg("label"), py::arg("tensor_key"), py::arg("chunk_labels"),
-             py::arg("chunk_indices"), py::arg("cpu_block_indices"),
+             py::arg("cache"), py::arg("batch").none(false), py::arg("tensor_key"),
+             py::arg("allocation"),
              py::arg("priority") = static_cast<int>(TaskQueue::PRIORITY_HIGH),
              py::arg("bundle_id") = 0, py::arg("sort_key") = -1,
              py::call_guard<py::gil_scoped_release>())

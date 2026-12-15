@@ -1,0 +1,305 @@
+# KVStore热路径优化精简重做计划
+
+## 1.目的与状态
+
+- 旧PR分支`perf/kvstore-hotpath-opt`（仓库`/home/pese/qiuyu/iaxl_kvstore_hotpot`）实测有性能收益，但改动量是`+1,442/-478`行、11个文件，无法review。
+- 本文档记录三件事：旧PR分支每条优化是怎样改的、体量膨胀在哪里、精简重做打算怎样改。
+- 状态（2026-12-15）：「重复转换与拷贝」已按本文档5.1改了代码，已提交到本地开发分支，没有编译，没有运行任何测试；实际改动见5.1末尾的“实施记录”。其余3条只有计划，所有“估算”都没有写代码验证。
+- cuda put sync那一条仍在测试，本文档没有看。
+
+本文档里4条优化统一用下面的名字，不用编号指代：
+
+|名字|内容|旧PR分支对应commit|
+|---|---|---|
+|「重复转换与拷贝」|`KVFlow.get()`和`KVFlow.put()`每层重复过pybind11、重复拷贝字符串|`86f2056`，以及`0bd58b4`里除`Mem::put_cached`之外的部分|
+|「重复查表」|读和写每层都重新查一遍`Mem`的哈希表|`2d6dfc8`，以及`0bd58b4`里的`Mem::put_cached`|
+|「`has_and_touch`」|SQLite的`has`和`touch`合并成一次调用，`has`不再等后台`touch`|`a9ef49b`|
+|「`_allocate()`等待循环」|`StagingPool`满载时`KVFlow._allocate()`的等待回收循环|`8557df4`|
+
+## 2.代码基线与分支【git核对】
+
+- 旧PR分支`perf/kvstore-hotpath-opt`的5笔commit直接叠在`b10198b`上。`b10198b`就是PR#73自己的合入提交（`kv_pool: one staging pool per page geometry, and a CPU build that runs (#73)`，作者cocotyty，2026-12-11）。旧PR分支的全部改动都发生在PR#73之后。
+- PR#73里与本计划有关的改动：
+  - 删除Python写的`ScratchPool`（`iaxl/kvflow/scratch_pool.py`，79行），新增C++写的`StagingPool`（`iaxl/csrc/kv_pool/staging.cpp`，113行）。
+  - `KVFlow._allocate()`的返回值从Python list改成C++对象`StagingAlloc`，并多了一个`tensor_key`参数用来查每层的`page_bytes`。`KVFlow._allocate()`里“暂存池满了就等待回收”的循环体，PR#73只改了名字，逻辑没动。
+  - `KVFlow.get()`和`KVFlow.put()`新增了读取`allocation.indices`的写法：2,000个暂存页下标先从C++转成Python list，下一行再作为参数传回C++。往返转换是PR#73新引入的开销。
+- 新仓库`/home/pese/qiuyu/iaxl_kvstore_hotpot_refine`的`origin/main`是`e77d9fa`（PR#77），比`b10198b`多1笔commit。PR#77只改了`examples/`下6个文件，没有碰热路径的11个文件。
+- 新开发分支`perf/kvstore-hotpath-refine-dev`从`e77d9fa`切出，只在本地，未推送。
+
+## 3.组件分工与调用链【源代码】
+
+### 3.1 `KVStore`和`KVFlow`的分工
+
+|组件|文件|来源|负责什么|
+|---|---|---|---|
+|`KVShrinkConnector`|`kvshrink/kvshrink_connector.py`|社区原有|vLLM的KV connector插件。按请求、按层调用`KVStore`|
+|`KVStoreLocal`|`iaxl/kvstore/kvstore.py`（524行）|社区原有（初始提交`8019129`）|给connector用的接口。管“模型和rank”层面的事：缓存目录（模型名+rank）、层名和层顺序、前N层不压缩、调度器进程的has-only模式、管理HTTP接口、跨rank淘汰、`has()`的前缀截断、最后一层写完后提交`Record`|
+|`KVStoreRemote`|`iaxl/remote_pool/kvstore_remote.py`（223行）|社区PR#12|和`KVStoreLocal`接口相同的远端外壳：把调用经RPC转给另一台机器上的daemon，daemon进程里再创建`KVStoreLocal`|
+|`KVFlow`|`iaxl/kvflow/flow.py`（615行）|社区原有（初始提交`8019129`）|数据搬运引擎。持有`Mem`（DDR内存池索引）、`Record`（SQLite块索引）、`Storage`（磁盘）、`StagingPool`（CPU暂存池）和GPU stream。把“若干层+若干块下标”变成C++异步任务：写是GPU→暂存池→压缩→`Mem`，读是`Mem`→解压→暂存池→GPU。`KVFlow`不知道模型、rank、调度器|
+
+- 设计文档原话【原文，`doc/design/iaxl.md`】：“`KVStore` owns model- and rank-local cache state. `KVFlow` converts tensor layers and block indices into asynchronous native tasks.”
+- `KVStore`这个名字在`iaxl/kvstore/kvstore.py`末尾二选一：环境变量`IAXL_RDMA_ENABLE`打开时是`KVStoreRemote`，否则是`KVStoreLocal`。
+- `KVFlow`全仓库只在`KVStoreLocal.__init__()`一处被创建。
+- 分成两个文件的原因【源代码推断】：给connector的接口有本地、远端两种实现；数据搬运引擎只有一份，本地实现和远端daemon共用。
+- 对本计划的影响：Python到C++有三层转手（`KVShrinkConnector`→`KVStoreLocal`→`KVFlow`→C++）。任何要从connector带到C++的新参数，三层都要加，`KVStoreRemote`也要加同名参数。
+
+### 3.2 三条调用链
+
+- 读：`KVShrinkConnector.start_load_kv()`→`KVStoreLocal.get()`（每请求1次）→`KVFlow.get()`（内部for循环64层，每层调一次C++的`Context::unzip_from_mem()`）→每层1个后台任务在`OMP-Main`线程查`Mem`并解压→`H2D`线程搬进GPU。
+- 写：vLLM每算完1层调1次`KVShrinkConnector.save_kv_layer()`→`KVStoreLocal.put()`→`KVFlow.put()`（每次只带1层）→C++的`Context::zip_to_mem()`→后台任务压缩并写入`Mem`。
+- 查命中：vLLM调度器→`KVShrinkConnector.get_num_new_matched_tokens()`→`KVStoreLocal.has()`→`Record`。
+
+### 3.3 本文档用到的几个对象【源代码，来源经git核对】
+
+|名字|来源|是什么|
+|---|---|---|
+|`StagingPool`|同事cocotyty的PR#73新加，C++|每个Worker进程里一块固定大小的CPU内存，切成等长的小格子（默认每格16KB，环境变量`IAXL_STAGING_SLOT_SIZE_KB`）。`StagingPool`是GPU和DDR内存池之间搬数据的中转区：读是`Mem`→解压到`StagingPool`→搬进GPU；写是GPU→搬到`StagingPool`→压缩→`Mem`|
+|`StagingAlloc`|PR#73新加，C++|`StagingPool`的借用凭条。一个请求的每一层向`StagingPool`借一次格子（`StagingPool.allocate()`），借成功就得到一个`StagingAlloc`。`StagingAlloc`里只有两样：`indices`（32k请求是2,000个整数，每个整数是一个块在`StagingPool`里的起始格子编号）和`slots_per_page`（一个块占几个格子）。用途两个：告诉C++每个块的数据放在`StagingPool`的哪个位置；一层的任务完成后交给`StagingPool.release()`归还格子|
+|`Context`|社区原有（初始提交`8019129`），C++|一个请求的每一层各创建一个`Context`。`Context`绑定所在层的GPU KV缓存和CPU侧存放位置，记录所在层的搬运、压缩、解压任务的完成状态。Python靠`Context`查询和等待所在层的任务|
+|`Task`|社区原有（初始提交`8019129`），Python；`allocation`字段是PR#73加的|一个请求的每一层各一个`Task`，里面装着所在层的`Context`和`StagingAlloc`。`KVFlow`把还没收尾的`Task`登记在`_pending_gets`和`_pending_puts`两张表里；`KVFlow._allocate()`等待回收时扫的就是`_pending_gets`和`_pending_puts`|
+|`ChunkBatch`|旧PR分支新加，C++；本计划沿用名字|一个请求里64层都相同的数据：label、2,000个哈希、2,000个GPU块下标。见5.1|
+
+`allocation.indices`的往返转换【源代码】：基线`KVFlow.get()`和`KVFlow.put()`每层先在Python里读`StagingAlloc`的`indices`，pybind11把2,000个C++整数逐个转成Python list；下一行Python把同一个list作为参数传回C++，pybind11又把2,000个Python整数逐个转回C++数组。2,000个编号从C++出发，绕Python一圈回到C++，内容没变。
+
+## 4.旧PR分支体量拆解【git统计】
+
+|旧PR commit|对应内容|新增/删除（行）|膨胀的主要来源|
+|---|---|---|---|
+|`2d6dfc8`|「重复查表」读路径|+412/-197|`Mem`分组内层容器从哈希表换成数组、原有类型挪进`detail`命名空间、`put_one_unlocked`拆成4个函数|
+|`86f2056`|「重复转换与拷贝」读路径|+355/-70|批量入口`unzip_from_mem_batch`、6个手写CPython提取函数、Python侧攒批|
+|`0bd58b4`|「重复转换与拷贝」写路径+「重复查表」写路径|+371/-64|批量入口`put_to_mem_batch`、`Mem::put_cached`（+115）|
+|`a9ef49b`|「`has_and_touch`」|+237/-136|只读连接、预编译语句、顺带重写`is_persisted`和`submit`|
+|`8557df4`|「`_allocate()`等待循环」|+68/-12|新写一份回收扫描`_release_completed_tasks()`|
+
+5笔commit的净差异是`+1,442/-478`。
+
+## 5.逐条：旧PR分支怎样改，打算怎样改
+
+### 5.1「重复转换与拷贝」（第一个动手）
+
+#### 基线里一个请求发生了什么
+
+以32k输入的请求为例：2,000个块，每个块有一个64字符的哈希，模型64层。
+
+读路径【源代码】：
+- `KVFlow.get()`里的for循环跑64次，每次调一次`Context::unzip_from_mem()`（社区原有，给一层提交一个后台解压任务）。
+- 每次循环都把三份数据从Python交给C++：2,000个哈希字符串、2,000个GPU块下标、2,000个暂存页下标。
+- Python的list交给C++时，pybind11（Python调用C++的绑定库）要把元素逐个转成C++对象。同样的2,000个哈希字符串，64层转了64遍。
+- C++收到后，为了交给后台线程，把2,000个字符串再深拷贝一份放进任务对象。64层又拷贝64遍。
+- 2,000个暂存页下标本来就是C++的`StagingPool`分配出来的C++数组。`KVFlow.get()`读`allocation.indices`时C++数组被转成Python list，下一行又作为参数传回C++转回数组。
+- 【实测，旧总结文档表3-1，单请求，开启压缩】`KVStore.get()`提交共19.44ms，其中pybind11转换12.56ms、C++拷贝字符串和下标4.73ms，两项合计17.29ms，占89%。
+
+写路径【源代码】：
+- 64次循环不在IAXL代码里：vLLM每算完1层调1次`KVShrinkConnector.save_kv_layer()`，一路调到`KVFlow.put()`，每次只带1层。
+- 每次`KVFlow.put()`同样把2,000个哈希和两份2,000个下标转一遍，并且在Python主线程把2,000个哈希逐个拼成`label:哈希:层名`的完整标签字符串。
+- 每次`KVShrinkConnector.save_kv_layer()`还重新调一次`ReqMeta.for_group()`过滤块列表。
+- 【实测，旧总结文档优化3表】64次单层`put`主线程提交72.62ms；`ReqMeta.for_group()`调64次6.68ms。
+
+浪费的根源：label、2,000个哈希、2,000个GPU块下标在同一个请求的64层里完全相同，却被转换和拷贝了64遍。
+
+#### 旧PR分支怎样改【源代码】
+
+- 新增C++对象`ChunkBatch`保存label、2,000个哈希、2,000个GPU块下标，由Python一次转入。
+- 新增两个批量入口`unzip_from_mem_batch`和`put_to_mem_batch`，一次收下多层的`Context`列表、暂存页、优先级，在C++里循环提交。
+- `KVFlow.get()`和`KVFlow.put()`仍然逐层创建`Context`、逐层申请暂存页，结果攒进`_GetBatch`/`_PutBatch`，最后一次调批量入口。攒到一半暂存池满了，已攒的层没提交就不会完成、不会归还暂存页，所以又加了“先把半批提交出去再等”的逻辑。
+- 绑定文件新增6个手写的CPython列表提取函数（约125行），替代pybind11自带转换。
+- 写路径每次只有1层，批量入口对写路径没有作用。
+
+#### 打算怎样改
+
+一句话：同一个请求里64层都相同的数据，只从Python转给C++一次，放进一个C++小对象；之后每层只把小对象的引用交给C++。循环留在Python，结构和基线一样。
+
+1. 新增C++小对象`ChunkBatch`（名字沿用旧PR分支），只有三个字段：label、2,000个哈希、2,000个GPU块下标。Python在循环开始前创建1次，用pybind11自带转换，不手写提取函数。
+2. `Context::unzip_from_mem()`和`Context::zip_to_mem()`两个社区原有入口只换参数，不新增入口：原来收“哈希列表+GPU块下标列表+暂存页下标列表”，改成收“`ChunkBatch`+`StagingAlloc`对象”。`StagingAlloc`对象直接传给C++，Python不再读`allocation.indices`。同一个请求、同一个层组内各层的后台任务共同引用同一个`ChunkBatch`（纯注意力模型`Qwen3-32B`只有1个层组，就是64个后台任务共用1个`ChunkBatch`），不再各存一份2,000个字符串。
+3. `KVFlow.get()`和`KVFlow.put()`的for循环、暂存页申请、在途任务登记都和基线一样，只是循环前多一行创建`ChunkBatch`，循环内的调用换参数。
+4. 写路径的64次`KVFlow.put()`是vLLM分64次调进来的，必须有地方在64次调用之间保管`ChunkBatch`。由`KVShrinkConnector`保管：`save_kv_layer()`第一次遇到某个（请求，层组）时创建`ChunkBatch`，连同`ReqMeta.for_group()`的过滤结果一起记下，后面63层直接取用；`wait_for_save()`清空。`ChunkBatch`经`KVStoreLocal.put()`透传到`KVFlow.put()`。旧PR分支在保管这一部分的做法相同，保留。
+5. 写路径在Python主线程拼2,000个完整标签字符串的那一行，挪到后台任务里执行（移动1行）。
+
+旧PR分支做了、本计划不做的：
+- 不新增批量入口`unzip_from_mem_batch`、`put_to_mem_batch`和配套的批量参数校验。
+- 不新增`_GetBatch`、`_PutBatch`和半批提交。
+- 不手写6个CPython列表提取函数。
+- 不新增`xfer_chunks_batch_shared`。
+- 不改`ReqMeta.for_group()`的写法，不改`KVStoreLocal.get()`里的`sort_keys`，不改`KVStoreLocal.put()`里的`list.index()`。
+
+#### 含mamba层的混合模型
+
+`ChunkBatch`的粒度是（请求，层组），不是（请求）。层组是vLLM的KV cache group，`KVShrinkConnector.groups`（社区原有）每个层组记一项，注意力层和mamba层在不同层组。
+
+- 【实测，旧GSM8K服务日志】`Qwen3.8-27B`是混合模型：64层里48层是mamba层。`Qwen3-32B`是纯注意力模型：64层，0层mamba。
+- 【源代码】同一个请求在不同层组里，`ChunkBatch`的三个字段都不同：
+  - label：注意力层组用`kv`，mamba层组用`mamba`。
+  - GPU块下标：`ReqMeta.block_ids`给每个层组各存一张块表。
+  - 哈希列表：`ReqMeta.for_group()`丢掉块下标为0的块。注意力层组传全部块；mamba层组每个请求每步最多传1个块（块边界上保存的状态）。
+- 【源代码】同一个层组内各层共用同一份块下标和哈希，是基线已有的前提：基线`KVFlow.get()`和`KVFlow.put()`本来就用一份`chunk_indices`、一份`chunk_labels`配多个层。
+- 计划里三处都已经按层组：
+  - 读：`KVShrinkConnector.start_load_kv()`对每个层组调一次`KVStoreLocal.get()`；`ChunkBatch`在`KVFlow.get()`里创建，所以每个（请求，层组）一个。
+  - 写注意力层：`KVShrinkConnector.save_kv_layer()`按（请求，层组）保管`ChunkBatch`。
+  - 写mamba层：mamba层没有逐层保存回调，`KVShrinkConnector.wait_for_save()`对每个mamba层组调一次`KVStoreLocal.put()`，一次带上层组内全部mamba层；`KVFlow.put()`没收到`ChunkBatch`就自己创建一个，层组内各层共用。
+- mamba层组每次最多1个块，省下的转换很少；收益主要在注意力层组【源代码推断】。
+- 旧PR分支用的也是（请求，层组）粒度，在`Qwen3.8-27B`上通过了GSM8K双pass【实测，旧总结文档表6-1】。新实现还没写，没有在混合模型上测过。
+
+#### 和“把循环搬进C++”的差别
+
+- 相同点：2,000个哈希只过一次Python→C++边界。
+- 不同点：64次循环留在Python。理由：
+  1. 循环本身不贵。旧PR分支优化后仍在Python里逐层创建`Context`、逐层申请暂存页，两项64次合计0.60ms【实测，旧总结文档表3-1：0.38ms+0.22ms】。贵的是每次循环重复转换2,000个字符串。
+  2. 循环体里“暂存池满了就等待回收”（`KVFlow._allocate()`）和在途任务登记都在Python。把循环搬进C++，要么把等待回收和任务登记也搬进C++，要么C++申请失败后退回Python再续上；后一种就是旧PR分支的半批提交。
+  3. 写路径的64次循环在vLLM里，IAXL搬不动，写路径只能用“传`ChunkBatch`”。读路径如果另做一套“循环搬进C++”，就有两套机制。
+
+#### 改动量【估算，未写代码】
+
+|文件|估算新增/删除（行）|改什么|
+|---|---|---|
+|`iaxl/csrc/torch_ext/context.h`|+12/-9|新增`ChunkBatch`结构；`unzip_from_mem`、`zip_to_mem`换参数|
+|`iaxl/csrc/torch_ext/zip.cpp`|+30/-28|后台任务改为引用`ChunkBatch`；两个入口的函数体换参数；拼完整标签移到后台任务|
+|`iaxl/csrc/torch_ext/torch_ext.cpp`|+22/-5|`ChunkBatch`的Python绑定；D2H拷贝入口`xfer_chunks_batch`加一个收`ChunkBatch`+`StagingAlloc`的重载；两个入口的参数声明|
+|`iaxl/kvflow/flow.py`|+20/-15|`KVFlow.get()`、`KVFlow.put()`循环前创建`ChunkBatch`，调用换参数|
+|`iaxl/kvstore/kvstore.py`|+12/-0|新增`prepare_put_batch()`；`put()`多一个透传参数|
+|`iaxl/remote_pool/kvstore_remote.py`|+4/-1|同名接口，保持两种`KVStore`接口一致|
+|`kvshrink/kvshrink_connector.py`|+24/-6|`save_kv_layer()`保管`ChunkBatch`和过滤结果，`wait_for_save()`清空|
+|合计|约+125/-65|旧PR分支同一部分约+607/-134|
+
+`iaxl/csrc/torch_ext/xfer.cpp`和`Mem`的两个文件在「重复转换与拷贝」里不改。
+
+#### 预期效果【源代码推断，需要重测】
+
+- 读路径`KVStore.get()`主线程提交：预计和旧PR分支的1.65ms同一量级（1.5–2.5ms）。依据：2,000个字符串只转1次约0.2ms（基线64层共12.56ms，折合每层约0.2ms）；其余是64次小参数调用。
+- 写路径主线程提交：预计和旧PR分支的5.85ms同一量级。
+- 写路径后台线程：每层仍要拼2,000个完整标签，并在`Mem::put()`里逐个解析、查表。后台这部分开销留给「重复查表」解决。
+
+#### 实施记录（2026-12-15，分支`perf/kvstore-hotpath-refine-dev`，已提交到本地，未推送）
+
+状态：代码已改；没有编译，没有运行任何测试。C++能否编译通过、行为是否正确、性能是否达到预期，都还没有验证。验证脚本已写好（`tests/hotpath_refine_dev/`下的`sync_to_l20.sh`、`run_verify_l20.sh`、`test_chunk_batch.py`），还没有运行过。
+
+实际改动量【git统计】：7个文件，`+109/-54`行。
+
+|文件|实际新增/删除（行）|改了什么|
+|---|---|---|
+|`iaxl/csrc/torch_ext/context.h`|+11/-7|新增`ChunkBatch`结构（`label`、`chunk_labels`、`chunk_indices`三个字段）；`Context::zip_to_mem()`、`Context::unzip_from_mem()`改为接收`ChunkBatch`和`StagingAlloc`指针|
+|`iaxl/csrc/torch_ext/zip.cpp`|+29/-26|后台解压任务`UnzipFromMemWork`不再自己存label、哈希、GPU块下标，改为引用`ChunkBatch`；写路径拼完整标签从提交线程移到后台任务|
+|`iaxl/csrc/torch_ext/torch_ext.cpp`|+18/-4|`ChunkBatch`的Python绑定（pybind11自带转换）；`xfer_chunks_batch`加一个接收`ChunkBatch`+`StagingAlloc`的重载；两个入口的参数声明，`batch`参数禁止传None|
+|`iaxl/kvflow/flow.py`|+15/-12|`KVFlow.get()`循环前创建`ChunkBatch`；`KVFlow.put()`多一个可选参数`chunk_batch`，没传就自己创建；两处都不再读`allocation.indices`|
+|`iaxl/kvstore/kvstore.py`|+11/-0|新增`KVStoreLocal.prepare_put_batch()`；`KVStoreLocal.put()`多一个透传参数`chunk_batch`|
+|`iaxl/remote_pool/kvstore_remote.py`|+4/-1|`KVStoreRemote`加同名的`prepare_put_batch()`（返回None）和`chunk_batch`参数（忽略）|
+|`kvshrink/kvshrink_connector.py`|+21/-4|新增dataclass `SaveGroup`；`save_kv_layer()`按（请求，层组）保管`ReqMeta.for_group()`的结果和`ChunkBatch`；`wait_for_save()`清空|
+
+和计划的出入：
+- 没有改`iaxl/csrc/torch_ext/xfer.cpp`；D2H拷贝的新重载只在绑定文件里，内部调用社区原有的`Context::xfer_chunks_batch()`。
+- 没有在`KVFlow`上加创建`ChunkBatch`的方法，`KVFlow`和`KVStoreLocal`直接构造`ChunkBatch`。
+- 没有新增任何代码注释；`KVFlow.put()`的docstring加了一行`chunk_batch`参数说明。
+
+`SaveGroup`什么时候清空【源代码】：
+- `KVShrinkConnector.save_kv_layer()`把每个（请求，层组）的块列表和`ChunkBatch`记在`SaveGroup`里，只在`KVShrinkConnector.wait_for_save()`里清空。`wait_for_save()`是vLLM的回调：一次模型前向结束后vLLM调用，通知connector“本次前向的保存可以收尾了”。
+- 清空依赖vLLM每次前向结束都调`wait_for_save()`。已核对两个版本都满足：容器`iaxl-e2e-opt12-qiuyu`里实际安装的vLLM 0.29.0，和工作区里的vllm-0.33.0源码。
+- 社区原有代码已经有同样的依赖：mamba层的保存就是在`wait_for_save()`里提交的。
+- 如果某个vLLM版本在两次前向之间不调`wait_for_save()`，同一个请求下一步会拿到上一步的块列表，存错数据。
+- 旧PR分支另外加了一道保护，本次没有加。保护的内容：调度器每一步给Worker发一张“任务单”（代码里叫`KVShrinkConnectorMetadata`，社区原有，由调度器侧的`KVShrinkConnector.build_connector_meta()`每一步新建一个，写着本步哪些请求要加载哪些块、哪些请求要保存哪些块）；`save_kv_layer()`发现手里的任务单换了一张，就先把记下的`SaveGroup`清空。不加的理由：两个vLLM版本都已核对，mamba层保存已有同样依赖。
+
+### 5.2「重复查表」
+
+旧PR分支把三件事混在commit`2d6dfc8`里【源代码】：
+1. 加请求级缓存`Mem::LookupCache`：第0层查到的2,000个分组指针记下来，第1–63层直接用。约110行。
+2. 防止缓存的指针在分组被淘汰后悬空：`Mem`主表从“直接存分组”改成“存分组的共享指针”，分组加`evicted`标记，4个删除点各加约5行清理。
+3. 把分组内部“层名→数据”的字符串哈希表换成整数槽位数组，为此新增全局“层名↔槽位”映射和两个增量计数，`has`、淘汰、持久化、统计等约10个原有函数跟着改。
+
+另有两项纯噪音：原有类型挪进`detail`命名空间（49行新增只是加前缀）；`put_one_unlocked`拆成4个辅助函数（约80行移动）。
+
+打算怎样改：
+- 只做第1件事，`Mem`的分组和主表结构不动。
+- 防悬空改用“删除计数器”：`Mem`加1个整数，任何分组被删除时加一（4个删除点各1行）；`LookupCache`记下填充时的计数值；每层使用缓存前在`Mem`锁内比较，计数没变就直接用指针，变了就整批重查一次。
+- 依据【源代码】：`Mem`主表是节点式哈希表，分组地址在插入和扩容时不变，只有删除才失效；社区原有的LRU链表已经依赖同一性质。
+- 代价：淘汰发生时在途请求多查一轮，约0.9ms（55ms÷64层【实测推算】）。淘汰默认每30秒检查一次（`IAXL_DDR_POOL_EVICT_INTERVAL_S`默认30【源代码】）。
+- 写路径同理：第0层“找到或新建分组”并记下指针，后面各层直接写。
+- 分组内层换数组是旧总结文档没有单独测过的额外优化。去掉后`Mem`查表可能从约3ms回到5–8ms/请求【纯推测】。先不做，测完再决定是否单独提PR。
+
+### 5.3「`has_and_touch`」
+
+旧总结文档里7.40ms→2.29ms的收益来自三件事，只有第1件是“调用处改改”：
+1. 合并调用：省1次pybind11转换，只`touch`命中块。量级零点几毫秒【源代码推断】。
+2. `has`不再等后台`touch`：基线里`has`和后台`touch`共用一条SQLite连接，`has`开头必须等上一请求的`touch`事务写完【源代码】。基线单独`has`是3.54ms，背靠背`has`+`touch`是7.40ms【实测】，多出的约3.9ms主要是等待【源代码推断，旧总结文档没有单独拆】。要让`has`不等`touch`，必须给`has`单开一条只读连接（SQLite WAL模式支持一写多读）。改动在`Record`内部，不在调用处。
+3. 查询方式：基线每次拼一条带900个问号的`IN(...)`语句并现场编译；改成预编译单行点查后，单独`has`从3.54ms降到1.87ms【实测】。
+
+旧PR分支多余的部分【源代码】：重写了与优化无关的`is_persisted`和`submit`；`submit`、`touch`、`has`的绑定换成手写提取；用原子计数+守卫+try/catch判断“是否要等写入”。
+
+打算怎样改：三件事都保留，各自最小实现，`is_persisted`和`submit`不动；“是否要等写入”改成更简单的规则：查询前只等`submit`，不等`touch`。预计`Record`源文件改动减半【估算】。
+
+### 5.4「`_allocate()`等待循环」
+
+`KVFlow._allocate()`在干什么【源代码】：
+- 读写任务的每一层都要向`StagingPool`（固定大小的CPU暂存区）借暂存页，任务完成并被收尾后才归还。
+- `StagingPool`借空时，`KVFlow._allocate()`在Worker的Python主线程原地打转：扫一遍在途任务→给已完成的任务收尾并归还暂存页→再申请一次，直到成功。
+- 基线每圈给每个在途任务包一个单元素临时字典，再调带性能埋点的`put_wait()`/`get_wait()`；不管本圈有没有归还暂存页都重新申请。
+- 旧PR分支新写`_release_completed_tasks()`直接扫在途任务表并计数，只有确实归还了才重新申请；另加每层`page_bytes`的字典缓存。
+
+结论：「`_allocate()`等待循环」保留在重做范围内，并且必须用能触发等待的配置来验证。
+
+已有证据【实测，读已有日志】：
+- 旧端到端三方对比（`Qwen3-32B`，`TP=8`，32k输入，`IAXL_STAGING_POOL_SIZE_GB=48`，每个rank各48GB）的8个正式计时窗口里`scratch_wait_count`都是0。
+- 同一次运行的预热阶段（`prewarm: hit 100, 64 prompts, concurrency 32`，约32个命中31,984 tokens的请求同时加载）触发了等待，服务日志里有`StagingPool exhausted: waited`告警：
+
+|代码版本|告警条数（8个rank合计）|等待合计（ms）|单次等待平均/中位数/最大（ms）|平均轮数|告警时间范围|
+|---|---|---|---|---|---|
+|`kvshrink-origin-main`（基线`b10198b`）|952|879.3|0.924/0.911/1.478|2.0|09:35:38.633–09:35:39.040|
+|`kvshrink-opt-all`（当时`KVFlow._allocate()`仍带`time.sleep()`）|2,455|2,295.5|0.935/0.936/1.548|2.4|09:48:43.195–09:48:43.675|
+
+- 告警只在等待超过1轮时才打印，所以表里的条数是下限。
+- 两行不能当性能对比用：预热阶段不在计时窗口内，两边代码不同，`kvshrink-opt-all`当时还带`time.sleep()`。
+- 压测脚本`kvshrink-benchmark.sh`里的注释【原文】：“At 16 GB (TP=8, 100k, 32 simultaneous hit-100 loads) each rank waited ~3 s in total against a ~27 s mean TTFT.”
+- 48GB的`StagingPool`为什么在32个请求同时加载时不够用，没有核实【不确定】。
+
+旧PR分支在「`_allocate()`等待循环」上的两个问题：
+1. 旧总结文档的-16.9%是带`time.sleep()`退避的旧版本测的。`time.sleep()`已删，最终代码没有在满载下重测【原文】。
+2. `_release_completed_tasks()`把`put_wait()`/`get_wait()`的收尾逻辑又抄了一份，以后改收尾要改两处【源代码】。
+
+验证办法（脚本和参数先对齐，再由用户决定是否运行）：
+- 微基准：旧开发分支已有`bench_hotspots_123.py`的`HOTSPOT 3`（`IAXL_STAGING_POOL_SIZE_GB=0.25`，64层×2,000块的`get`），在最终代码上对比基线和新实现。
+- 端到端：把`IAXL_STAGING_POOL_SIZE_GB`调小到正式计时窗口内也会触发等待，报`scratch_wait_count`、等待合计、TTFT平均值和中位数。
+
+具体怎样改，等「重复转换与拷贝」做完后再给方案。
+
+## 6.旧PR分支里与4条优化无关的改动【源代码】
+
+- 删了社区原有注释：`Mem`源文件至少5处，`KVStoreLocal.has()`2处，`KVFlow._allocate()`1处。
+- 把社区原有的推导式改写成for循环（`ReqMeta.for_group()`、`KVStoreLocal.has()`）。`ReqMeta.for_group()`的98×来自“64次变1次”的保管，不来自改写【源代码推断】。新写的代码不用推导式，社区原有的写法不动。
+- `KVStoreLocal.has()`的numpy截断改成列表操作；`Mem`的`hits_`统计改成批量累加。
+
+## 7.改动量汇总【估算，未写代码】
+
+|内容|旧PR分支新增/删除（行）|重做估算新增/删除（行）|
+|---|---|---|
+|「重复转换与拷贝」|约+607/-134|约+125/-65|
+|「重复查表」|约+531/-197|约+150/-15|
+|「`has_and_touch`」|+237/-136|约+115/-60|
+|「`_allocate()`等待循环」|+68/-12|约+40/-15|
+|合计|+1,442/-478（净差异）|约+430/-155|
+
+## 8.待确认
+
+1. 「重复转换与拷贝」走“`ChunkBatch`只转一次、循环留在Python、不加批量入口”，还是读路径坚持把循环搬进C++。
+2. 「重复查表」先只做“请求级缓存+删除计数器”，分组内层换数组留到测完再定。
+3. 「`has_and_touch`」保留只读连接（收益大头，改动在`Record`内部），还是只做合并调用+点查（改动最小）。
+4. 「`_allocate()`等待循环」的小`StagingPool`验证配置（微基准的暂存池大小、端到端的暂存池大小和并发）。
+
+## 9.修正记录
+
+2026-12-15上一轮分析里写了“`KVFlow._allocate()`等待循环在端到端压测里从未被触发，建议从本PR拿掉”。两处都错：
+1. 事实错：当时只引用了旧总结文档的`scratch_wait_count=0`，没有去查服务日志。`scratch_wait_count`只统计正式计时窗口；同一次运行的预热阶段触发了952次（基线）和2,455次（旧全量优化版本）等待，见5.4的表。
+2. 做法错：一条路径在某次压测里没触发，不能当成不优化的理由。正确做法是调小`StagingPool`让等待触发，再测性能。
+
+## 10.路径
+
+```text
+old_repo: /home/pese/qiuyu/iaxl_kvstore_hotpot
+old_summary_doc: /home/pese/qiuyu/iaxl_kvstore_hotpot/kvstore-hotpath-opt-summary.zh-CN.md
+old_pr_branch: perf/kvstore-hotpath-opt (HEAD 8557df4, base b10198b)
+new_repo: /home/pese/qiuyu/iaxl_kvstore_hotpot_refine
+new_dev_branch: perf/kvstore-hotpath-refine-dev (base e77d9fa)
+this_doc: /home/pese/qiuyu/iaxl_kvstore_hotpot_refine/kvstore-hotpath-refine-plan.zh-CN.md
+e2e_run_dir: /home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/results/Qwen3-32B_tp8_32k_origin_main_vs_opt_all_20261211_092951
+e2e_summary_csv: /home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/results/Qwen3-32B_tp8_32k_origin_main_vs_opt_all_20261211_092951/summary.csv
+e2e_serve_log_origin_main: /home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/results/Qwen3-32B_tp8_32k_origin_main_vs_opt_all_20261211_092951/kvshrink-origin-main/serve.log
+e2e_serve_log_opt_all: /home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/results/Qwen3-32B_tp8_32k_origin_main_vs_opt_all_20261211_092951/kvshrink-opt-all/serve.log
+staging_microbench: /home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/bench_hotspots_123.py
+benchmark_script: /home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/kvshrink-benchmark.sh
+```

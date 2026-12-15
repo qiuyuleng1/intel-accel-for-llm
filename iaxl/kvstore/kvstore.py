@@ -13,6 +13,7 @@ from typing import Dict, List, Mapping, Optional, Set, TYPE_CHECKING, Union, cas
 import psutil
 from ..envs import envs
 from ..kvflow import KVFlow, Task, get_accelerator_device
+from ..torch_ext import ChunkBatch
 from ..remote_pool.remote_tensor import RemoteTensor
 from ..utils.profiler import (
     profile_scope,
@@ -200,6 +201,14 @@ class KVStoreLocal:
                 target=self._monitor_loop, name="iaxl-monitor", daemon=True
             ).start()
 
+    def prepare_put_batch(
+        self,
+        block_indices: List[int],
+        block_hashs: List[str],
+        label: Optional[str] = None,
+    ) -> ChunkBatch:
+        return ChunkBatch(label or self.LABEL, block_hashs, block_indices)
+
     def put(
         self,
         block_indices: List[int],
@@ -207,6 +216,7 @@ class KVStoreLocal:
         layer_names: Optional[List[str]] = None,
         description: str = "",
         label: Optional[str] = None,
+        chunk_batch: Optional[ChunkBatch] = None,
     ) -> Dict[str, Task]:
         # A non-default label is its own namespace: each block hash gets one
         # more EntryGroup and record row.
@@ -233,6 +243,7 @@ class KVStoreLocal:
             chunk_labels=block_hashs,
             description=description,
             skip_compression_count=local_skip,
+            chunk_batch=chunk_batch,
         )
 
         if label is not None or self.layer_names[-1] in layer_names:
