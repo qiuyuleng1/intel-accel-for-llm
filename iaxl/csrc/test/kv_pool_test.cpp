@@ -134,6 +134,74 @@ int main(int argc, char **argv) {
         CHECK(mem.hits_in_storage() == 2, "hits_in_storage() == 2 after reload");
     }
 
+    {
+        kv_pool::Mem mem(0);
+        const std::vector<std::string> chunk_ids = {"aa", "bb", "cc"};
+        const std::vector<std::string> tensor_keys = {"0", "1", "2"};
+
+        kv_pool::LookupCache put_cache;
+        for (const auto &tensor_key : tensor_keys) {
+            std::vector<char *> ptrs;
+            std::vector<size_t> sizes;
+            for (const auto &chunk_id : chunk_ids) {
+                const std::string payload = chunk_id + "@" + tensor_key;
+                ptrs.push_back(dup_buf(payload));
+                sizes.push_back(payload.size());
+            }
+            mem.put("kv", tensor_key, chunk_ids, std::move(ptrs), sizes, {}, &put_cache);
+        }
+        CHECK(mem.group_count() == 3, "put() with a LookupCache keeps one group per chunk");
+        CHECK(mem.size() == 9, "put() with a LookupCache stores every tensor key");
+
+        kv_pool::LookupCache get_cache;
+        bool same_as_plain = true;
+        for (const auto &tensor_key : tensor_keys) {
+            auto cached = mem.get("kv", tensor_key, chunk_ids, false, &get_cache);
+            auto plain = mem.get("kv", tensor_key, chunk_ids);
+            for (size_t i = 0; i < chunk_ids.size(); ++i) {
+                const std::string payload = chunk_ids[i] + "@" + tensor_key;
+                same_as_plain = same_as_plain && cached[i] == plain[i] &&
+                                buf_eq(cached[i].first, cached[i].second, payload);
+            }
+        }
+        CHECK(same_as_plain, "get() with a LookupCache matches get() without one");
+        CHECK(mem.hits() == 18, "get() with a LookupCache counts every hit");
+
+        kv_pool::Mem other(0);
+        kv_pool::LookupCache copied_cache = get_cache;
+        auto foreign = other.get("kv", "0", chunk_ids, false, &copied_cache);
+        CHECK(!foreign[0].first && !foreign[1].first && !foreign[2].first,
+              "a LookupCache filled by another Mem is not reused");
+
+        mem.remove("kv:bb:0");
+        auto after_remove = mem.get("kv", "1", chunk_ids, false, &get_cache);
+        CHECK(buf_eq(after_remove[0].first, after_remove[0].second, "aa@1") &&
+                  !after_remove[1].first &&
+                  buf_eq(after_remove[2].first, after_remove[2].second, "cc@1"),
+              "get() with a LookupCache finds the groups again after a removal");
+
+        std::vector<char *> ptrs;
+        std::vector<size_t> sizes;
+        for (const auto &chunk_id : chunk_ids) {
+            const std::string payload = chunk_id + "@3";
+            ptrs.push_back(dup_buf(payload));
+            sizes.push_back(payload.size());
+        }
+        mem.put("kv", "3", chunk_ids, std::move(ptrs), sizes, {}, &put_cache);
+        CHECK(mem.group_count() == 3, "put() with a LookupCache re-creates a removed group");
+
+        auto recreated = mem.get("kv", "3", chunk_ids, false, &get_cache);
+        CHECK(buf_eq(recreated[0].first, recreated[0].second, "aa@3") &&
+                  buf_eq(recreated[1].first, recreated[1].second, "bb@3") &&
+                  buf_eq(recreated[2].first, recreated[2].second, "cc@3"),
+              "a LookupCache with a missing group is not reused");
+
+        mem.clear();
+        auto cleared = mem.get("kv", "3", chunk_ids, false, &get_cache);
+        CHECK(!cleared[0].first && !cleared[1].first && !cleared[2].first,
+              "get() with a LookupCache misses after clear()");
+    }
+
     std::filesystem::remove_all(dir, ec);
     std::remove(db_path.c_str());
     std::remove((db_path + "-wal").c_str());

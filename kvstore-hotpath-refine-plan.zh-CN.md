@@ -4,7 +4,7 @@
 
 - 旧PR分支`perf/kvstore-hotpath-opt`（仓库`/home/pese/qiuyu/iaxl_kvstore_hotpot`）实测有性能收益，但改动量是`+1,442/-478`行、11个文件，无法review。
 - 本文档记录三件事：旧PR分支每条优化是怎样改的、体量膨胀在哪里、精简重做打算怎样改。
-- 状态（2026-12-15）：「重复转换与拷贝」已按本文档5.1改了代码，已提交到本地开发分支，没有编译，没有运行任何测试；实际改动见5.1末尾的“实施记录”。其余3条只有计划，所有“估算”都没有写代码验证。
+- 状态（2026-12-15）：「重复转换与拷贝」已改代码并提交到本地开发分支（commit`b326839`），已在远程L20编译并通过测试，记录见第11节。「重复查表」已按5.2改了代码，未提交，没有编译，没有运行任何测试；实际改动见5.2末尾的“实施记录”。其余2条只有计划，所有“估算”都没有写代码验证。
 - cuda put sync那一条仍在测试，本文档没有看。
 
 本文档里4条优化统一用下面的名字，不用编号指代：
@@ -211,7 +211,32 @@
 - 依据【源代码】：`Mem`主表是节点式哈希表，分组地址在插入和扩容时不变，只有删除才失效；社区原有的LRU链表已经依赖同一性质。
 - 代价：淘汰发生时在途请求多查一轮，约0.9ms（55ms÷64层【实测推算】）。淘汰默认每30秒检查一次（`IAXL_DDR_POOL_EVICT_INTERVAL_S`默认30【源代码】）。
 - 写路径同理：第0层“找到或新建分组”并记下指针，后面各层直接写。
-- 分组内层换数组是旧总结文档没有单独测过的额外优化。去掉后`Mem`查表可能从约3ms回到5–8ms/请求【纯推测】。先不做，测完再决定是否单独提PR。
+- 分组内层换数组：不做（2026-12-15用户决定：分组里的小表不到100项，没必要）。128,000次在分组小表里按层名查找保留；实测`Mem::get()`时把这部分剩余耗时一并报出。
+
+#### 实施记录（2026-12-15，分支`perf/kvstore-hotpath-refine-dev`，未提交）
+
+状态：代码已改；没有编译，没有运行任何测试。
+
+`Mem::get()`读一层时对每个块做三个动作：「找分组」（检查块哈希、拼`label:块哈希`、查外层大表）、「找层数据」（在分组小表里按层名查）、「更新LRU」（把分组挪到LRU队尾，命中计数加一）。本次只让第1–63层跳过「找分组」，「找层数据」和「更新LRU」不变。
+
+实际改动量【git统计】：产品代码4个文件`+152/-33`行，C++单测1个文件`+68/-0`行，Python 0行。
+
+|文件|实际新增/删除（行）|改了什么|
+|---|---|---|
+|`iaxl/csrc/include/kv_pool.h`|+16/-1|新增结构`LookupCache`（一个块列表对应的分组地址，加填写时的版本号）；`Mem::get(label, 层名, 块哈希列表)`加可选参数`lookup_cache`；新增和读对称的`Mem::put(label, 层名, 块哈希列表, 数据)`|
+|`iaxl/csrc/kv_pool/mem.cpp`|+130/-27|版本号`epoch_`（全进程不重复，4个删除点各1行换新值）；读入口在版本号相同时直接用记下的分组地址；新的写入口；单块读函数`get_one_unlocked`、单块写函数`put_one_unlocked`各加一个“分组已知”的入口，原函数体留在原位；`EntryGroup`移出匿名命名空间（移动2行），供头文件前置声明|
+|`iaxl/csrc/torch_ext/context.h`|+1/-0|`ChunkBatch`加字段`lookup_cache`|
+|`iaxl/csrc/torch_ext/zip.cpp`|+5/-5|后台解压任务调`Mem::get()`、后台压缩任务调`Mem::put()`时传`ChunkBatch`里的`lookup_cache`；写路径不再拼2,000个完整标签|
+|`iaxl/csrc/test/kv_pool_test.cpp`|+68/-0|新增一组用例：带`LookupCache`写3层、读3层，结果和不带`LookupCache`相同；命中计数不变；另一个`Mem`不复用；删除分组后重新「找分组」；有分组缺失的`LookupCache`不复用；`clear()`后全部未命中|
+
+规则【源代码】：
+- 分组地址只在分组被删除时失效。4个删除点：`evict_labels`（按名单淘汰）、`evict_unlocked`（按容量淘汰）、`remove_unlocked`（单个删除）、`clear`（清空）。
+- 一个块列表的分组全部在内存里，`LookupCache`才可复用；有1个分组缺失就把`LookupCache`的版本号记成0，下一层重新「找分组」。
+- `LookupCache`只在`Mem`的锁内读写。
+
+和计划的出入：
+- 产品代码估算`+145/-40`行，实际`+152/-33`行。
+- `kv_pool::make_chunk_labels()`（社区原有，拼完整标签）改完后没有调用方，没有删。
 
 ### 5.3「`has_and_touch`」
 
@@ -277,7 +302,7 @@
 ## 8.待确认
 
 1. 「重复转换与拷贝」走“`ChunkBatch`只转一次、循环留在Python、不加批量入口”，还是读路径坚持把循环搬进C++。
-2. 「重复查表」先只做“请求级缓存+删除计数器”，分组内层换数组留到测完再定。
+2. 「重复查表」：已定（2026-12-15），只做“请求级缓存+删除版本号”，分组内层换数组不做。
 3. 「`has_and_touch`」保留只读连接（收益大头，改动在`Record`内部），还是只做合并调用+点查（改动最小）。
 4. 「`_allocate()`等待循环」的小`StagingPool`验证配置（微基准的暂存池大小、端到端的暂存池大小和并发）。
 
@@ -302,4 +327,83 @@ e2e_serve_log_origin_main: /home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_
 e2e_serve_log_opt_all: /home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/results/Qwen3-32B_tp8_32k_origin_main_vs_opt_all_20261211_092951/kvshrink-opt-all/serve.log
 staging_microbench: /home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/bench_hotspots_123.py
 benchmark_script: /home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/kvshrink-benchmark.sh
+```
+
+## 11.「重复转换与拷贝」的编译与测试记录（2026-12-15，远程L20）
+
+### 11.1 环境
+
+- 机器：`qiuyu@10.239.23.130`（主机名`L20x8`，8张NVIDIA L20）。只用GPU 0和GPU 1，`TP_SIZE=2`。
+- 代码：本地工作区（含未提交改动）用`tests/hotpath_refine_dev/sync_to_l20.sh`（rsync）复制到远程`/home/qiuyu/iaxl_kvstore_hotpot_refine`。
+- 容器：新建`iaxl-refine-qiuyu`，镜像`vllm-iaxl-dev:1.6.0`，里面的vLLM是0.29.0。创建方式沿用旧开发分支脚本的写法：在主机上`source setvars.sh`，取其中的`DOCKER_RUN_ARGS`，去掉`--rm`和`-it`后`docker run -d ... sleep infinity`。
+- 依赖库：`_build`和`_lib`（QAT、QPL的用户态库）软链接到远程已有的`/home/qiuyu/iaxl_kvstore_hotpot`，该目录以只读方式挂进容器。远程旧验证目录也是同样的做法。
+- 编译命令（README）：容器内`pip install -e . --verbose --no-build-isolation`。
+- 和正在进行的cuda put sync测试隔离：不用容器`iaxl-verify-qiuyu`，不动目录`/home/qiuyu/iaxl_kvstore_hotpot_verify`，不用GPU 4–7。`setvars.sh`默认会把全部8个`QAT device`平分给2个rank（rank 0用0–3，rank 1用4–7），所以显式设`KVSHRINK_QAT_DEVICES='0|1'`，只用`QAT device` 0和1。端口用8350、19750、19850。
+- 运行方式：远程tmux会话`refine-verify-l20-qiuyu`里执行`tests/hotpath_refine_dev/run_verify_l20.sh`，任何一步失败立即停止。
+
+### 11.2 结果【实测】
+
+结果目录是远程的`tests/hotpath_refine_dev/results/verify_l20_20261215_174645`。
+
+|步骤|内容|结果|
+|---|---|---|
+|编译|`pip install -e . --verbose --no-build-isolation`|通过，无编译错误；`import iaxl, kvshrink`指向新目录|
+|C++单测|`iaxl/csrc/test/kv_pool_test.cpp`（`Mem`、`Record`、`Storage`，本次没有改到）|`All kv_pool checks passed.`|
+|仓库自带Python单测|`tests/iaxl_unittest.py`（压缩/解压往返，本次没有改到）|2个用例通过|
+|新写的测试，压缩+DSA|`tests/hotpath_refine_dev/test_chunk_batch.py`，QAT+IAA压缩、Intel DSA拷贝|5个用例通过|
+|新写的测试，无压缩|同一个文件，关闭压缩、CUDA拷贝|5个用例通过|
+|仓库自带基准|`benchmark/kvstore/kvstore_benchmark.sh --ranks 2 --data-source mock`（AGENTS.md里的例子，2个rank各用1张GPU，带数据回读校验）|2个rank的`Verify`都是`pass`|
+|端到端|`Qwen3-32B`，`TP=2`，两个相同的长输入请求，看第二个请求的命中token数、回答、乱码|见11.4|
+
+`tests/hotpath_refine_dev/test_chunk_batch.py`的5个用例（全部逐位比较读回的数据）：
+- 8层逐层`put`，每次1层，8次共用同一个`ChunkBatch`，再一次`get`回8层。对应vLLM逐层保存的路径。
+- 8层一次`put`，不传`ChunkBatch`，由`KVFlow.put()`自己创建。
+- 3层一次`put`，label用`mamba`，再用同一个label`get`。对应mamba层在`KVShrinkConnector.wait_for_save()`里的保存方式。
+- `KVShrinkConnector.save_kv_layer()`连续两次前向：同一个请求两次前向保存不同的块；检查每次前向里`SaveGroup`只建1个、`wait_for_save()`后清空、第二次前向用的是新的块列表。
+- `xfer_chunks_batch`的旧调用方式（传两个整数列表）仍然可用。
+
+没有覆盖的：
+- 含mamba层的混合模型端到端（远程`/media/hf_models/Qwen`下没有`Qwen3.8-27B`）。
+- CPU推理的原地模式（`StagingAlloc`传None的分支），需要`DEVICE=cpu`的构建。
+- 远端存储`KVStoreRemote`。
+- 性能：本次只验证能编译、结果正确，没有做改动前后的性能对比。仓库自带基准那一步的吞吐数字只跑了1次、没有基线，不能当性能结论。
+
+### 11.3 测试中发现的上游问题（和本次改动无关）【实测】【源代码】
+
+- 现象：容器里`source setvars.sh`，在`IAXL_DSA_GD_ENABLE=1`时失败，报`register_kv_pool_gpu(): incompatible function arguments`，然后`[accel_auto_config] failed`。
+- 原因：`setvars.sh`会调用`tools/accel_auto_config.py`（PR#72新加，启动前自动标定DSA和CUDA拷贝的分界块大小）。标定用到`iaxl/tensor_ops.py`里的`SliceCopier`，`SliceCopier`给`register_kv_pool_gpu`传3个参数；PR#73把`register_kv_pool_gpu`改成只收2个参数，没有同步改`iaxl/tensor_ops.py`。`origin/main`的`b10198b`和`e77d9fa`都有这个问题。
+- 旧的端到端运行（基线、旧全量优化、GSM8K）的服务日志里都有同样的报错。旧脚本用`bash examples/kvshrink-vllm-serve.sh`启动，脚本第一行的`-e`不生效，`setvars.sh`中途失败后带着不完整的环境继续跑：两个DSA分界阈值和压缩分段大小都没有设置，C++用默认值。
+- 本次的处理：没有改上游代码。运行脚本预设`IAXL_DSA_H2D_CROSSOVER_KB=0`和`IAXL_DSA_D2H_CROSSOVER_KB=0`，`tools/accel_auto_config.py`对已经设置的变量会跳过标定。0表示全部用DSA拷贝，和旧运行实际生效的值相同。`setvars.sh`因此能完整跑完，QAT压缩分段大小的标定正常执行（旧运行里这一项没有执行）。仓库脚本改用`./examples/kvshrink-vllm-serve.sh`的方式调用，让`-e`生效。
+
+### 11.4 端到端结果【实测】
+
+配置：`Qwen3-32B`，`TP=2`，GPU 0和GPU 1，`MAX_MODEL_LEN=16384`，`BLOCK_SIZE=16`，QAT+IAA压缩，Intel DSA拷贝，`IAXL_DDR_POOL_TOTAL_SIZE_GB=32`，`IAXL_STAGING_POOL_SIZE_GB=8`，`temperature=0`，`seed=42`，`max_tokens=64`。样本数：冷请求1个，命中请求1个，内容完全相同。
+
+|项目|第一个请求（冷）|第二个请求（命中）|
+|---|---|---|
+|输入token数|7,081|7,081|
+|connector日志里的`externally-cached tokens`|0|7,072|
+|回答|`NEON-DRAGON-7421`（正确）|`NEON-DRAGON-7421`（正确）|
+|乱码|无|无|
+|请求耗时（ms，各1个样本，不是性能结论）|3503.89|569.83|
+
+- 两次回答逐字节相同。
+- 服务日志里`ERROR`、`IAXL check failed`、`Traceback`共0行；`cache miss on unzip`0行；`StagingPool exhausted`0行。
+- vLLM启动用时155秒。测试结束后vLLM已停止，GPU 0和GPU 1的显存占用回到0 MiB。容器`iaxl-refine-qiuyu`保留，供后面几条优化复用。
+- 证据文件：请求内容、两次回答、connector日志行都在结果目录的`e2e_two_requests.json`里，服务日志是`e2e_serve.log`。
+
+第一次运行（结果目录`verify_l20_20261215_174258`）在“新写的测试，压缩+DSA”这一步之前停下，原因是11.3的上游问题；编译、C++单测、仓库自带Python单测在第一次运行里也是通过的。改了运行脚本（没有改产品代码）后重跑，得到上面的结果。
+
+### 11.5 路径
+
+```text
+remote_host: qiuyu@10.239.23.130
+remote_repo: /home/qiuyu/iaxl_kvstore_hotpot_refine
+remote_container: iaxl-refine-qiuyu
+remote_tmux: refine-verify-l20-qiuyu
+remote_results: /home/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath_refine_dev/results/verify_l20_20261215_174645
+remote_log: /home/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath_refine_dev/results/verify_l20_20261215_174645/verify.log
+run_script: /home/pese/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath_refine_dev/run_verify_l20.sh
+sync_script: /home/pese/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath_refine_dev/sync_to_l20.sh
+new_test: /home/pese/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath_refine_dev/test_chunk_batch.py
 ```

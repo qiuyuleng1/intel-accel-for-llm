@@ -39,6 +39,11 @@ double now_timestamp() {
     return std::chrono::duration<double>(now.time_since_epoch()).count();
 }
 
+uint64_t next_epoch() {
+    static std::atomic<uint64_t> counter{1};
+    return counter.fetch_add(1, std::memory_order_relaxed);
+}
+
 // Lets unordered_map::find take a string_view without building a std::string.
 struct StringHash {
     using is_transparent = void;
@@ -83,6 +88,8 @@ struct SubEntry {
         return *this;
     }
 };
+
+} // namespace
 
 struct EntryGroup {
     EntryGroup *lru_prev = nullptr;
@@ -161,8 +168,6 @@ struct EntryGroup {
     }
 };
 
-} // namespace
-
 class Mem::Impl {
   public:
     explicit Impl(size_t capacity_bytes, Storage *storage, Record *record)
@@ -230,6 +235,44 @@ class Mem::Impl {
         put_unlocked(keys, std::move(data_ptrs), sizes, unzip_sizes);
     }
 
+    void put(const std::string &label, const std::string &tensor_key,
+             const std::vector<std::string> &chunk_ids, std::vector<char *> &&data_ptrs,
+             const std::vector<size_t> &sizes, const std::vector<size_t> &unzip_sizes,
+             LookupCache *lookup_cache) {
+        IAXL_CHECK(chunk_ids.size() == data_ptrs.size(),
+                   "Mem::put: chunk ids and data pointers must have the same length");
+        IAXL_CHECK(chunk_ids.size() == sizes.size(),
+                   "Mem::put: chunk ids and sizes must have the same length");
+        IAXL_CHECK(unzip_sizes.empty() || chunk_ids.size() == unzip_sizes.size(),
+                   "Mem::put: unzip sizes must be empty or match chunk ids length");
+        validate_label_component(label);
+        validate_label_component(tensor_key);
+
+        std::lock_guard<std::mutex> lock(mutex_);
+        double now = now_timestamp();
+
+        LookupCache local_lookup;
+        LookupCache &lookup = lookup_cache ? *lookup_cache : local_lookup;
+        if (!is_current_unlocked(lookup, chunk_ids.size())) {
+            lookup.groups.assign(chunk_ids.size(), nullptr);
+            lookup.epoch = 0;
+        }
+
+        for (size_t i = 0; i < chunk_ids.size(); i++) {
+            size_t unzip_size = unzip_sizes.empty() ? 0 : unzip_sizes[i];
+            EntryGroup *group = lookup.groups[i];
+            if (group) {
+                put_one_unlocked(*group->group_key_ptr, tensor_key, data_ptrs[i], sizes[i],
+                                 unzip_size, now, group);
+            } else {
+                lookup.groups[i] = put_one_unlocked(make_group_key(label, chunk_ids[i]), tensor_key,
+                                                    data_ptrs[i], sizes[i], unzip_size, now);
+            }
+            data_ptrs[i] = nullptr;
+        }
+        lookup.epoch = epoch_;
+    }
+
     std::vector<std::pair<const char *, size_t>> get(const std::vector<std::string> &keys,
                                                      bool allow_using_omp) {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -239,9 +282,10 @@ class Mem::Impl {
     std::vector<std::pair<const char *, size_t>> get(const std::string &label,
                                                      const std::string &tensor_key,
                                                      const std::vector<std::string> &chunk_ids,
-                                                     bool allow_using_omp) {
+                                                     bool allow_using_omp,
+                                                     LookupCache *lookup_cache) {
         std::lock_guard<std::mutex> lock(mutex_);
-        return get_unlocked(label, tensor_key, chunk_ids, allow_using_omp);
+        return get_unlocked(label, tensor_key, chunk_ids, allow_using_omp, lookup_cache);
     }
 
     std::vector<bool> has(const std::vector<std::string> &keys) {
@@ -276,6 +320,7 @@ class Mem::Impl {
                 unpersisted_remove(&group);
                 detached.push_back(std::move(group.entries));
                 cache_.erase(it);
+                epoch_ = next_epoch();
                 evictions_.fetch_add(1, std::memory_order_relaxed);
             }
         }
@@ -325,22 +370,42 @@ class Mem::Impl {
     // re-parsing one full label per chunk; the group key is assembled in a reused buffer.
     std::vector<std::pair<const char *, size_t>>
     get_unlocked(const std::string &label, const std::string &tensor_key,
-                 const std::vector<std::string> &chunk_ids, bool allow_using_omp) {
+                 const std::vector<std::string> &chunk_ids, bool allow_using_omp,
+                 LookupCache *lookup_cache) {
         validate_label_component(label);
         validate_label_component(tensor_key);
 
         std::vector<std::pair<const char *, size_t>> results(chunk_ids.size());
         double now = now_timestamp();
 
+        LookupCache local_lookup;
+        LookupCache &lookup = lookup_cache ? *lookup_cache : local_lookup;
+        const bool reuse_groups = is_current_unlocked(lookup, chunk_ids.size());
+        if (!reuse_groups) {
+            lookup.groups.assign(chunk_ids.size(), nullptr);
+            lookup.epoch = epoch_;
+        }
+
         std::string group_key = label + LABEL_SEP;
         const size_t prefix = group_key.size();
 
         std::vector<size_t> miss_indices;
         for (size_t i = 0; i < chunk_ids.size(); ++i) {
-            validate_label_component(chunk_ids[i]);
-            group_key.resize(prefix);
-            group_key.append(chunk_ids[i]);
-            results[i] = get_one_unlocked(group_key, tensor_key, now);
+            if (!reuse_groups) {
+                validate_label_component(chunk_ids[i]);
+                group_key.resize(prefix);
+                group_key.append(chunk_ids[i]);
+                auto it = cache_.find(group_key);
+                if (it != cache_.end()) {
+                    lookup.groups[i] = &it->second;
+                } else {
+                    // A missing group can be created later, so this lookup must not be reused.
+                    lookup.epoch = 0;
+                }
+            }
+            if (lookup.groups[i]) {
+                results[i] = get_one_unlocked(*lookup.groups[i], tensor_key, now);
+            }
             if (results[i].first == nullptr) {
                 miss_indices.push_back(i);
             }
@@ -566,6 +631,7 @@ class Mem::Impl {
             lru_remove(&group);
             unpersisted_remove(&group);
             cache_.erase(it);
+            epoch_ = next_epoch();
             return bytes;
         }
         return 0;
@@ -619,6 +685,7 @@ class Mem::Impl {
     void clear() {
         std::lock_guard<std::mutex> lock(mutex_);
         cache_.clear();
+        epoch_ = next_epoch();
         current_bytes_ = 0;
         total_entries_ = 0;
         lru_head_.lru_next = &lru_head_;
@@ -630,9 +697,18 @@ class Mem::Impl {
   private:
     void put_one_unlocked(const std::string &full_label, char *data, size_t size, size_t unzip_size,
                           double now) {
+        auto [group_key_sv, tensor_key_sv] = parse_full_label(full_label);
+        put_one_unlocked(group_key_sv, tensor_key_sv, data, size, unzip_size, now);
+    }
+
+    // known_group, when given, is the group of group_key_sv. Returns the group written.
+    EntryGroup *put_one_unlocked(std::string_view group_key_sv, std::string_view tensor_key_sv,
+                                 char *data, size_t size, size_t unzip_size, double now,
+                                 EntryGroup *known_group = nullptr) {
         if (!data) {
             throw std::runtime_error(
-                "[Mem] memory allocation failed for '" + full_label + "' (" + std::to_string(size) +
+                "[Mem] memory allocation failed for '" + std::string(group_key_sv) + LABEL_SEP +
+                std::string(tensor_key_sv) + "' (" + std::to_string(size) +
                 " bytes). DDR pool usage: " + std::to_string(current_bytes_ / (1024 * 1024)) +
                 " MB / " + std::to_string(capacity_bytes_ / (1024 * 1024)) +
                 " MB capacity. Increase IAXL_DDR_POOL_SIZE_GB or enable cache eviction.");
@@ -642,14 +718,18 @@ class Mem::Impl {
             total_unzip_bytes_.fetch_add(unzip_size, std::memory_order_relaxed);
             total_zip_bytes_.fetch_add(size, std::memory_order_relaxed);
         }
-        auto [group_key_sv, tensor_key_sv] = parse_full_label(full_label);
-        std::string group_key(group_key_sv);
         std::string tensor_key(tensor_key_sv);
 
-        auto it = cache_.find(group_key);
-        if (it != cache_.end()) {
+        EntryGroup *target = known_group;
+        if (!target) {
+            auto it = cache_.find(group_key_sv);
+            if (it != cache_.end()) {
+                target = &it->second;
+            }
+        }
+        if (target) {
 
-            EntryGroup &group = it->second;
+            EntryGroup &group = *target;
             SubEntry *sub = group.find(tensor_key_sv);
             if (sub) {
                 current_bytes_ -= sub->size;
@@ -667,7 +747,7 @@ class Mem::Impl {
                     fprintf(stderr,
                             "[Mem] WARN: EntryGroup '%s' entries (%zu) "
                             "exceeded reserve (%zu), rehash triggered\n",
-                            group_key.c_str(), group.entries.size(),
+                            group.group_key_ptr->c_str(), group.entries.size(),
                             (size_t)envs.IAXL_CACHE_CACHEGROUP_SIZE);
                 }
             }
@@ -682,6 +762,7 @@ class Mem::Impl {
                 unpersisted_push_back(&group);
             }
         } else {
+            std::string group_key(group_key_sv);
 
             decltype(cache_.begin()) new_it;
             try {
@@ -721,6 +802,7 @@ class Mem::Impl {
                         "exceeded reserve (%zu), rehash triggered\n",
                         cache_.size(), (size_t)envs.IAXL_CACHE_CACHEGROUP_NUM);
             }
+            target = &group;
         }
 
         puts_.fetch_add(1, std::memory_order_relaxed);
@@ -732,6 +814,7 @@ class Mem::Impl {
                         current_bytes_ / (1024 * 1024), capacity_bytes_ / (1024 * 1024));
             }
         }
+        return target;
     }
 
     std::pair<const char *, size_t> get_one_unlocked(const std::string &full_label, double now) {
@@ -743,17 +826,26 @@ class Mem::Impl {
                                                      std::string_view tensor_key_sv, double now) {
         auto it = cache_.find(group_key_sv);
         if (it != cache_.end()) {
-            EntryGroup &group = it->second;
-            SubEntry *sub = group.find(tensor_key_sv);
-            if (sub && sub->data) {
-                group.last_access = now;
-                lru_remove(&group);
-                lru_push_back(&group);
-                hits_.fetch_add(1, std::memory_order_relaxed);
-                return {sub->data, sub->size};
-            }
+            return get_one_unlocked(it->second, tensor_key_sv, now);
         }
         return {nullptr, 0};
+    }
+
+    std::pair<const char *, size_t> get_one_unlocked(EntryGroup &group,
+                                                     std::string_view tensor_key_sv, double now) {
+        SubEntry *sub = group.find(tensor_key_sv);
+        if (sub && sub->data) {
+            group.last_access = now;
+            lru_remove(&group);
+            lru_push_back(&group);
+            hits_.fetch_add(1, std::memory_order_relaxed);
+            return {sub->data, sub->size};
+        }
+        return {nullptr, 0};
+    }
+
+    bool is_current_unlocked(const LookupCache &lookup, size_t group_count) const {
+        return lookup.epoch == epoch_ && lookup.groups.size() == group_count;
     }
 
     std::vector<std::tuple<std::string, size_t>> persist_groups_unlocked(size_t max_groups) {
@@ -877,6 +969,7 @@ class Mem::Impl {
             unpersisted_remove(oldest);
 
             cache_.erase(*oldest->group_key_ptr);
+            epoch_ = next_epoch();
             evictions_.fetch_add(1, std::memory_order_relaxed);
         }
         return evicted;
@@ -919,6 +1012,7 @@ class Mem::Impl {
     }
 
     StringMap<EntryGroup> cache_;
+    uint64_t epoch_ = next_epoch();
 
     EntryGroup lru_head_;
     EntryGroup unpersisted_head_;
@@ -959,6 +1053,14 @@ void Mem::put(const std::vector<std::string> &keys, std::vector<char *> &&data_p
     impl_->put(keys, std::move(data_ptrs), sizes, unzip_sizes);
 }
 
+void Mem::put(const std::string &label, const std::string &tensor_key,
+              const std::vector<std::string> &chunk_ids, std::vector<char *> &&data_ptrs,
+              const std::vector<size_t> &sizes, const std::vector<size_t> &unzip_sizes,
+              LookupCache *lookup_cache) {
+    impl_->put(label, tensor_key, chunk_ids, std::move(data_ptrs), sizes, unzip_sizes,
+               lookup_cache);
+}
+
 std::vector<std::pair<const char *, size_t>> Mem::get(const std::vector<std::string> &keys,
                                                       bool allow_using_omp) {
     return impl_->get(keys, allow_using_omp);
@@ -967,8 +1069,9 @@ std::vector<std::pair<const char *, size_t>> Mem::get(const std::vector<std::str
 std::vector<std::pair<const char *, size_t>> Mem::get(const std::string &label,
                                                       const std::string &tensor_key,
                                                       const std::vector<std::string> &chunk_ids,
-                                                      bool allow_using_omp) {
-    return impl_->get(label, tensor_key, chunk_ids, allow_using_omp);
+                                                      bool allow_using_omp,
+                                                      LookupCache *lookup_cache) {
+    return impl_->get(label, tensor_key, chunk_ids, allow_using_omp, lookup_cache);
 }
 
 std::vector<std::pair<const char *, size_t>> Mem::get_unlocked(const std::vector<std::string> &keys,

@@ -33,6 +33,7 @@ struct ChunkBatch {
     std::string label;
     std::vector<std::string> chunk_labels;
     std::vector<int64_t> chunk_indices;
+    kv_pool::LookupCache lookup_cache;
 };
 
 class Context {

@@ -306,6 +306,14 @@ class StagingPool {
     uint64_t release_count_ = 0;
 };
 
+struct EntryGroup;
+
+// Group addresses of one chunk list, reused by Mem::get/put across tensor keys; epoch 0 = unset.
+struct LookupCache {
+    std::vector<EntryGroup *> groups;
+    uint64_t epoch = 0;
+};
+
 class Mem {
   public:
     explicit Mem(size_t capacity_bytes = 0, Storage *storage = nullptr, Record *record = nullptr);
@@ -317,6 +325,12 @@ class Mem {
     void put(const std::vector<std::string> &keys, std::vector<char *> &&data_ptrs,
              const std::vector<size_t> &sizes, const std::vector<size_t> &unzip_sizes = {});
 
+    // Stores label:chunk_id:tensor_key for every chunk_id without building full labels.
+    void put(const std::string &label, const std::string &tensor_key,
+             const std::vector<std::string> &chunk_ids, std::vector<char *> &&data_ptrs,
+             const std::vector<size_t> &sizes, const std::vector<size_t> &unzip_sizes = {},
+             LookupCache *lookup_cache = nullptr);
+
     std::vector<std::pair<const char *, size_t>> get(const std::vector<std::string> &keys,
                                                      bool allow_using_omp = false);
 
@@ -324,7 +338,8 @@ class Mem {
     std::vector<std::pair<const char *, size_t>> get(const std::string &label,
                                                      const std::string &tensor_key,
                                                      const std::vector<std::string> &chunk_ids,
-                                                     bool allow_using_omp = false);
+                                                     bool allow_using_omp = false,
+                                                     LookupCache *lookup_cache = nullptr);
 
     std::vector<std::pair<const char *, size_t>> get_unlocked(const std::vector<std::string> &keys,
                                                               bool allow_using_omp = false);

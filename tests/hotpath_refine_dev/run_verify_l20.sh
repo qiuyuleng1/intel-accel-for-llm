@@ -16,6 +16,8 @@ GPUS="${GPUS:-0,1}"
 TP_SIZE="${TP_SIZE:-2}"
 # setvars.sh would split all 8 QAT devices over the 2 ranks; runs on GPUs 4-7 use QAT devices 4-7.
 QAT_DEVICES="${QAT_DEVICES:-0|1}"
+# Preset: setvars.sh's DSA calibration fails on origin/main (tensor_ops.py vs register_kv_pool_gpu); 0 = always DSA.
+DSA_CROSSOVER_KB="${DSA_CROSSOVER_KB:-0}"
 PORT="${PORT:-8350}"
 CONTROLLER_PORT="${CONTROLLER_PORT:-19750}"
 WORKER_BASE_PORT="${WORKER_BASE_PORT:-19850}"
@@ -190,7 +192,7 @@ CUDA_VISIBLE_DEVICES='${GPUS%%,*}' IAXL_QAT_DEVICES='${QAT_DEVICES%%|*}' python3
 " || exit 1
 
 log "=== 5. tests/hotpath_refine_dev/test_chunk_batch.py (QAT+IAA compression, DSA copies) ==="
-run_chunk_batch_test zip "export IAXL_KV_COMPRESSION=1 IAXL_QAT_ZIP_ENABLE=1 IAXL_IAA_ZIP_ENABLE=1 IAXL_CPU_ZIP_ENABLE=0 IAXL_DSA_GD_ENABLE=1" || exit 1
+run_chunk_batch_test zip "export IAXL_KV_COMPRESSION=1 IAXL_QAT_ZIP_ENABLE=1 IAXL_IAA_ZIP_ENABLE=1 IAXL_CPU_ZIP_ENABLE=0 IAXL_DSA_GD_ENABLE=1 IAXL_DSA_H2D_CROSSOVER_KB=$DSA_CROSSOVER_KB IAXL_DSA_D2H_CROSSOVER_KB=$DSA_CROSSOVER_KB" || exit 1
 
 log "=== 6. tests/hotpath_refine_dev/test_chunk_batch.py (no compression, CUDA copies) ==="
 run_chunk_batch_test raw "export IAXL_KV_COMPRESSION=0 IAXL_QAT_ZIP_ENABLE=0 IAXL_IAA_ZIP_ENABLE=0 IAXL_CPU_ZIP_ENABLE=0 IAXL_DSA_GD_ENABLE=0" || exit 1
@@ -200,7 +202,7 @@ docker exec -w "$REPO_DIR" "$CONTAINER_NAME" bash -lc "
 set -eo pipefail
 export CUDA_VISIBLE_DEVICES='$GPUS'
 export IAXL_CACHE_DIR='$RESULTS_DIR/kvcache_benchmark'
-bash benchmark/kvstore/kvstore_benchmark.sh --ranks $TP_SIZE --data-source mock
+./benchmark/kvstore/kvstore_benchmark.sh --ranks $TP_SIZE --data-source mock
 " > "$RESULTS_DIR/kvstore_benchmark.log" 2>&1
 BENCHMARK_RC=$?
 tail -n 45 "$RESULTS_DIR/kvstore_benchmark.log"
@@ -233,11 +235,13 @@ export IAXL_QAT_ZIP_ENABLE=1
 export IAXL_IAA_ZIP_ENABLE=1
 export IAXL_CPU_ZIP_ENABLE=0
 export IAXL_DSA_GD_ENABLE=1
+export IAXL_DSA_H2D_CROSSOVER_KB='$DSA_CROSSOVER_KB'
+export IAXL_DSA_D2H_CROSSOVER_KB='$DSA_CROSSOVER_KB'
 export IAXL_KVSTORE_SKIP_COMPRESSION_LAYERS=1
 export IAXL_DDR_POOL_TOTAL_SIZE_GB=32
 export IAXL_STAGING_POOL_SIZE_GB=8
 export KVSHRINK_QAT_DEVICES='$QAT_DEVICES'
-exec bash examples/kvshrink-vllm-serve.sh
+exec ./examples/kvshrink-vllm-serve.sh
 "
 
 SERVE_PID=""

@@ -28,7 +28,7 @@ static inline uint64_t metrics_sum_sizes(const std::vector<size_t> &sizes) {
 struct UnzipFromMemWork : std::enable_shared_from_this<UnzipFromMemWork> {
     Context *ctx;
     kv_pool::Mem *mem;
-    std::shared_ptr<const ChunkBatch> batch;
+    std::shared_ptr<ChunkBatch> batch;
     std::string tensor_key;
     std::vector<int64_t> cpu_block_indices; // blocks of ctx->cpu_pool()
     std::shared_ptr<std::promise<void>> promise;
@@ -49,7 +49,7 @@ struct UnzipFromMemWork : std::enable_shared_from_this<UnzipFromMemWork> {
         std::vector<const char *> data_ptrs(n);
         {
             PROFILE_SCOPE("cache_get");
-            auto results = mem->get(label, tensor_key, chunk_ids, true);
+            auto results = mem->get(label, tensor_key, chunk_ids, true, &batch->lookup_cache);
 
             for (size_t i = 0; i < n; i++) {
                 const auto &[ptr, size] = results[i];
@@ -140,9 +140,9 @@ void Context::zip_to_mem(kv_pool::Mem &mem, std::shared_ptr<ChunkBatch> batch,
                     METRICS_ADD_COMPRESS(metrics_compress, metrics_sum_sizes(unzip_sizes));
                 }
 
-                cache_ptr->put(
-                    kv_pool::make_chunk_labels(batch->label, tensor_key, batch->chunk_labels),
-                    std::move(compressed_bufs), compressed_sizes, unzip_sizes);
+                cache_ptr->put(batch->label, tensor_key, batch->chunk_labels,
+                               std::move(compressed_bufs), compressed_sizes, unzip_sizes,
+                               &batch->lookup_cache);
             } catch (...) {
                 IAXL_CHECK(false, "zip_to_mem: unexpected asynchronous exception");
             }
