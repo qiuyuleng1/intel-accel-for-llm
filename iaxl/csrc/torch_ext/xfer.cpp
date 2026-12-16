@@ -27,6 +27,11 @@ void Context::xfer_chunks_batch(const std::vector<int64_t> &chunk_indices,
     });
 }
 
+void Context::xfer_staged_chunks(const ChunkBatch &chunk_batch,
+                                 const kv_pool::StagingAlloc &allocation) {
+    xfer_chunks_batch(chunk_batch.chunk_indices, allocation.indices);
+}
+
 void Context::xfer_finish() {
     PROFILE_SCOPE_FMT("xfer_finish(%s,stream=%llu)", name_.c_str(), stream_id_);
     auto event = event_;

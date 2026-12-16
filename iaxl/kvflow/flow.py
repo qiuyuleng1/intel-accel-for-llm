@@ -54,6 +54,14 @@ class Task:
         return f"Task(label={self.label!r}, tensor_key={self.tensor_key!r}, chunk_labels={self.chunk_labels})"
 
 
+@dataclass
+class PutBatch:
+    block_indices: List[int]
+    block_hashs: List[str]
+    label: Optional[str]
+    chunk_batch: Optional[ChunkBatch]  # None in KVStoreRemote
+
+
 class KVFlow:
     def __init__(
         self,
@@ -218,42 +226,29 @@ class KVFlow:
 
     @profile_func(
         lambda self,
-        label,
+        chunk_batch,
         tensor_keys,
-        chunk_indices,
-        chunk_labels,
         description="",
-        skip_compression_count=0,
-        chunk_batch=None: (
-            f"({description},count={len(chunk_indices)})"
+        skip_compression_count=0: (
+            f"({description},count={len(chunk_batch)})"
         )
     )
     def put(
         self,
-        label: str,
+        chunk_batch: ChunkBatch,
         tensor_keys: List[str],
-        chunk_indices: List[int],
-        chunk_labels: List[str],
         description: str = "",
         skip_compression_count: int = 0,
-        chunk_batch: Optional[ChunkBatch] = None,
     ) -> Dict[str, Task]:
-        """tensor_keys: names of registered KV pools (one per layer).
-        chunk_batch: ChunkBatch of label / chunk_labels / chunk_indices reused across calls (None: built here)."""
+        """tensor_keys: names of registered KV pools (one per layer)."""
 
         self._ensure_streams()
         assert tensor_keys, "tensor_keys must not be empty"
-        assert chunk_indices, "chunk_indices must not be empty"
-        assert len(chunk_indices) == len(chunk_labels), (
-            "chunk_indices and chunk_labels must have the same length"
-        )
-
-        if chunk_batch is None:
-            chunk_batch = ChunkBatch(label, chunk_labels, chunk_indices)
+        assert len(chunk_batch), "chunk_batch must not be empty"
 
         results = {}
         first_tensor = True
-        num_chunks = len(chunk_indices)
+        num_chunks = len(chunk_batch)
 
         for tensor_index, tensor_key in enumerate(tensor_keys):
             ctx = self._create_ctx(
@@ -267,7 +262,7 @@ class KVFlow:
                 allocation = None
             else:
                 allocation = self._allocate(num_chunks, tensor_key)
-                ctx.xfer_chunks_batch(chunk_batch, allocation)
+                ctx.xfer_staged_chunks(chunk_batch, allocation)
             ctx.xfer_finish()
 
             compress = tensor_index >= skip_compression_count
@@ -276,9 +271,7 @@ class KVFlow:
             results[tensor_key] = task = Task(
                 ctx=ctx,
                 allocation=None if self._in_place else allocation,
-                label=label,
                 tensor_key=tensor_key,
-                chunk_labels=chunk_labels,
             )
             if not self._in_place:
                 self._pending_puts[id(task)] = task

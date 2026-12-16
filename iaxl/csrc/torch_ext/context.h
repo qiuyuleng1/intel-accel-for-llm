@@ -81,6 +81,8 @@ class Context {
     // pool_[chunk_indices[i]] <-> cpu_pool_[cpu_block_indices[i]] (async).
     void xfer_chunks_batch(const std::vector<int64_t> &chunk_indices,
                            const std::vector<int64_t> &cpu_block_indices);
+    void xfer_staged_chunks(const ChunkBatch &chunk_batch,
+                            const kv_pool::StagingAlloc &allocation);
     void xfer_finish();
     void xfer_wait();
     bool xfer_is_complete();
@@ -89,12 +91,12 @@ class Context {
     void xfer_wait_stream(kv_xfer::event_t wait_event);
     bool xfer_wait_stream(pybind11::object cur_stream);
 
-    void zip_to_mem(kv_pool::Mem &mem, std::shared_ptr<ChunkBatch> batch,
+    void zip_to_mem(kv_pool::Mem &mem, std::shared_ptr<ChunkBatch> chunk_batch,
                     const std::string &tensor_key, const kv_pool::StagingAlloc *allocation,
                     bool compress = true);
 
     // priority / bundle_id / sort_key go to TaskQueue::submit() of the decompression task.
-    void unzip_from_mem(kv_pool::Mem &mem, std::shared_ptr<ChunkBatch> batch,
+    void unzip_from_mem(kv_pool::Mem &mem, std::shared_ptr<ChunkBatch> chunk_batch,
                         const std::string &tensor_key, const kv_pool::StagingAlloc *allocation,
                         int priority = TaskQueue::PRIORITY_HIGH, uint64_t bundle_id = 0,
                         int64_t sort_key = -1);

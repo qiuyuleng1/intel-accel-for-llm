@@ -94,37 +94,36 @@ class TestChunkBatch(unittest.TestCase):
             layer_name = connector._layer_key[vllm_layer_name]
             connector.save_kv_layer(vllm_layer_name, self.kv_caches[layer_name], None)
 
-        self.assertEqual(len(connector._save_groups), 1)
-        save_group = connector._save_groups[(REQ_ID, 0)]
-        self.assertEqual(save_group.block_ids, saved_ids)
-        self.assertEqual(save_group.block_hashes, saved_hashes)
-        self.assertIsNotNone(save_group.chunk_batch)
+        self.assertEqual(len(connector._put_batches), 1)
+        put_batch = connector._put_batches[(REQ_ID, 0)]
+        self.assertEqual(put_batch.block_indices, saved_ids)
+        self.assertEqual(put_batch.block_hashs, saved_hashes)
+        self.assertEqual(len(put_batch.chunk_batch), len(saved_ids))
         connector.wait_for_save()
-        self.assertEqual(len(connector._save_groups), 0)
+        self.assertEqual(len(connector._put_batches), 0)
 
         for tasks in connector._current_put_tasks.pop(REQ_ID):
             self.store.put_wait(tasks)
         self.load_and_compare(saved_ids, dst_ids, saved_hashes, self.layer_names)
 
-    def test_layerwise_put_with_shared_chunk_batch(self):
+    def test_layerwise_put_with_shared_put_batch(self):
         src_ids = list(range(1, 25))
         dst_ids = list(range(64, 88))
         hashes = make_hashes("layerwise", len(src_ids))
-        chunk_batch = self.store.prepare_put_batch(src_ids, hashes)
+        put_batch = self.store.prepare_put_batch(src_ids, hashes)
         put_tasks = []
         for layer_name in self.layer_names:
-            put_tasks.append(
-                self.store.put(src_ids, hashes, layer_names=[layer_name], chunk_batch=chunk_batch)
-            )
+            put_tasks.append(self.store.put(put_batch, layer_names=[layer_name]))
         for tasks in put_tasks:
             self.store.put_wait(tasks)
         self.load_and_compare(src_ids, dst_ids, hashes, self.layer_names)
 
-    def test_put_all_layers_without_chunk_batch(self):
+    def test_put_all_layers(self):
         src_ids = list(range(25, 49))
         dst_ids = list(range(88, 112))
         hashes = make_hashes("all_layers", len(src_ids))
-        tasks = self.store.put(src_ids, hashes)
+        put_batch = self.store.prepare_put_batch(src_ids, hashes)
+        tasks = self.store.put(put_batch)
         self.store.put_wait(tasks)
         self.load_and_compare(src_ids, dst_ids, hashes, self.layer_names)
 
@@ -133,16 +132,17 @@ class TestChunkBatch(unittest.TestCase):
         dst_ids = [112]
         hashes = make_hashes("label", len(src_ids))
         layer_names = self.layer_names[:3]
-        tasks = self.store.put(src_ids, hashes, layer_names=layer_names, label="mamba")
+        put_batch = self.store.prepare_put_batch(src_ids, hashes, label="mamba")
+        tasks = self.store.put(put_batch, layer_names=layer_names)
         self.store.put_wait(tasks)
         self.load_and_compare(src_ids, dst_ids, hashes, layer_names, label="mamba")
 
-    def test_connector_save_groups_follow_each_forward(self):
+    def test_connector_put_batches_follow_each_forward(self):
         connector = object.__new__(KVShrinkConnector)
         connector.kvstore = self.store
         connector.has_mamba = False
         connector._current_put_tasks = {}
-        connector._save_groups = {}
+        connector._put_batches = {}
         connector._layer_key = {}
         connector.layer_group = {}
         vllm_layer_names = []

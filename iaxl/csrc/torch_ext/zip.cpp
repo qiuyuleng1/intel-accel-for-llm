@@ -28,15 +28,15 @@ static inline uint64_t metrics_sum_sizes(const std::vector<size_t> &sizes) {
 struct UnzipFromMemWork : std::enable_shared_from_this<UnzipFromMemWork> {
     Context *ctx;
     kv_pool::Mem *mem;
-    std::shared_ptr<ChunkBatch> batch;
+    std::shared_ptr<ChunkBatch> chunk_batch;
     std::string tensor_key;
     std::vector<int64_t> cpu_block_indices; // blocks of ctx->cpu_pool()
     std::shared_ptr<std::promise<void>> promise;
 
     void execute(bool is_retry) {
-        const std::string &label = batch->label;
-        const std::vector<std::string> &chunk_ids = batch->chunk_labels;
-        const std::vector<int64_t> &chunk_indices = batch->chunk_indices;
+        const std::string &label = chunk_batch->label;
+        const std::vector<std::string> &chunk_ids = chunk_batch->chunk_labels;
+        const std::vector<int64_t> &chunk_indices = chunk_batch->chunk_indices;
         PROFILE_SCOPE_FMT("unzip_from_mem_work(%s,retry=%d,l=<%zu,l0=%s:%s:%s>,i=<%zu,i0=%ld>)",
                           ctx->name().c_str(), is_retry, chunk_ids.size(), label.c_str(),
                           chunk_ids[0].c_str(), tensor_key.c_str(), chunk_indices.size(),
@@ -49,7 +49,8 @@ struct UnzipFromMemWork : std::enable_shared_from_this<UnzipFromMemWork> {
         std::vector<const char *> data_ptrs(n);
         {
             PROFILE_SCOPE("cache_get");
-            auto results = mem->get(label, tensor_key, chunk_ids, true, &batch->lookup_cache);
+            auto results =
+                mem->get(label, tensor_key, chunk_ids, true, &chunk_batch->lookup_cache);
 
             for (size_t i = 0; i < n; i++) {
                 const auto &[ptr, size] = results[i];
@@ -101,16 +102,16 @@ struct UnzipFromMemWork : std::enable_shared_from_this<UnzipFromMemWork> {
 
 } // namespace
 
-void Context::zip_to_mem(kv_pool::Mem &mem, std::shared_ptr<ChunkBatch> batch,
+void Context::zip_to_mem(kv_pool::Mem &mem, std::shared_ptr<ChunkBatch> chunk_batch,
                          const std::string &tensor_key, const kv_pool::StagingAlloc *allocation,
                          bool compress) {
-    PROFILE_SCOPE_FMT("zip_to_mem(%s,l=<%zu,l0=%s>)", name().c_str(), batch->chunk_labels.size(),
-                      batch->chunk_labels[0].c_str());
+    PROFILE_SCOPE_FMT("zip_to_mem(%s,l=<%zu,l0=%s>)", name().c_str(),
+                      chunk_batch->chunk_labels.size(), chunk_batch->chunk_labels[0].c_str());
 
     const std::vector<int64_t> &cpu_block_indices =
-        allocation ? allocation->indices : batch->chunk_indices;
+        allocation ? allocation->indices : chunk_batch->chunk_indices;
     const size_t n = cpu_block_indices.size();
-    IAXL_CHECK(batch->chunk_labels.size() == n,
+    IAXL_CHECK(chunk_batch->chunk_labels.size() == n,
                "zip_to_mem: chunk_labels and cpu_block_indices differ");
     cpu_pool_.check_indices(cpu_block_indices);
 
@@ -122,7 +123,7 @@ void Context::zip_to_mem(kv_pool::Mem &mem, std::shared_ptr<ChunkBatch> batch,
     zip_future_ = omp_queue().submit(
         [=, cpu_block_indices = cpu_block_indices]() {
             PROFILE_SCOPE_FMT("zip_to_mem_work(%s,l=<%zu,l0=%s:%s:%s>)", self->name().c_str(), n,
-                              batch->label.c_str(), batch->chunk_labels[0].c_str(),
+                              chunk_batch->label.c_str(), chunk_batch->chunk_labels[0].c_str(),
                               tensor_key.c_str());
 
             self->xfer_wait();
@@ -140,9 +141,9 @@ void Context::zip_to_mem(kv_pool::Mem &mem, std::shared_ptr<ChunkBatch> batch,
                     METRICS_ADD_COMPRESS(metrics_compress, metrics_sum_sizes(unzip_sizes));
                 }
 
-                cache_ptr->put(batch->label, tensor_key, batch->chunk_labels,
+                cache_ptr->put(chunk_batch->label, tensor_key, chunk_batch->chunk_labels,
                                std::move(compressed_bufs), compressed_sizes, unzip_sizes,
-                               &batch->lookup_cache);
+                               &chunk_batch->lookup_cache);
             } catch (...) {
                 IAXL_CHECK(false, "zip_to_mem: unexpected asynchronous exception");
             }
@@ -150,17 +151,17 @@ void Context::zip_to_mem(kv_pool::Mem &mem, std::shared_ptr<ChunkBatch> batch,
         TaskQueue::PRIORITY_LOW);
 }
 
-void Context::unzip_from_mem(kv_pool::Mem &mem, std::shared_ptr<ChunkBatch> batch,
+void Context::unzip_from_mem(kv_pool::Mem &mem, std::shared_ptr<ChunkBatch> chunk_batch,
                              const std::string &tensor_key,
                              const kv_pool::StagingAlloc *allocation, int priority,
                              uint64_t bundle_id, int64_t sort_key) {
-    PROFILE_SCOPE_FMT("unzip_from_mem %s/%s", batch->label.c_str(), tensor_key.c_str());
+    PROFILE_SCOPE_FMT("unzip_from_mem %s/%s", chunk_batch->label.c_str(), tensor_key.c_str());
     const std::vector<int64_t> &cpu_block_indices =
-        allocation ? allocation->indices : batch->chunk_indices;
-    IAXL_CHECK(batch->chunk_labels.size() == batch->chunk_indices.size() &&
-                   batch->chunk_indices.size() == cpu_block_indices.size(),
+        allocation ? allocation->indices : chunk_batch->chunk_indices;
+    IAXL_CHECK(chunk_batch->chunk_labels.size() == chunk_batch->chunk_indices.size() &&
+                   chunk_batch->chunk_indices.size() == cpu_block_indices.size(),
                "unzip_from_mem: chunk_labels, chunk_indices and cpu_block_indices differ");
-    pool_->check_indices(batch->chunk_indices);
+    pool_->check_indices(chunk_batch->chunk_indices);
     cpu_pool_.check_indices(cpu_block_indices);
 
     reset_async_state();
@@ -173,7 +174,7 @@ void Context::unzip_from_mem(kv_pool::Mem &mem, std::shared_ptr<ChunkBatch> batc
     work->mem = &mem;
     work->tensor_key = tensor_key;
     work->cpu_block_indices = cpu_block_indices;
-    work->batch = std::move(batch);
+    work->chunk_batch = std::move(chunk_batch);
     work->promise = promise;
 
     omp_queue().submit(

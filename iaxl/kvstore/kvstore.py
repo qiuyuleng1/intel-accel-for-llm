@@ -12,7 +12,7 @@ import numpy as np
 from typing import Dict, List, Mapping, Optional, Set, TYPE_CHECKING, Union, cast
 import psutil
 from ..envs import envs
-from ..kvflow import KVFlow, Task, get_accelerator_device
+from ..kvflow import KVFlow, PutBatch, Task, get_accelerator_device
 from ..torch_ext import ChunkBatch
 from ..remote_pool.remote_tensor import RemoteTensor
 from ..utils.profiler import (
@@ -205,17 +205,16 @@ class KVStoreLocal:
         self,
         block_indices: List[int],
         block_hashs: List[str],
-    ) -> ChunkBatch:
-        return ChunkBatch(self.LABEL, block_hashs, block_indices)
+        label: Optional[str] = None,
+    ) -> PutBatch:
+        chunk_batch = ChunkBatch(label or self.LABEL, block_hashs, block_indices)
+        return PutBatch(block_indices, block_hashs, label, chunk_batch)
 
     def put(
         self,
-        block_indices: List[int],
-        block_hashs: List[str],
+        put_batch: PutBatch,
         layer_names: Optional[List[str]] = None,
         description: str = "",
-        label: Optional[str] = None,
-        chunk_batch: Optional[ChunkBatch] = None,
     ) -> Dict[str, Task]:
         # A non-default label is its own namespace: each block hash gets one
         # more EntryGroup and record row.
@@ -236,17 +235,14 @@ class KVStoreLocal:
         local_skip = max(0, self.skip_compression_count - base)
 
         result = self.tensorzip.put(
-            label=label or self.LABEL,
+            chunk_batch=put_batch.chunk_batch,
             tensor_keys=layer_names,
-            chunk_indices=block_indices,
-            chunk_labels=block_hashs,
             description=description,
             skip_compression_count=local_skip,
-            chunk_batch=chunk_batch,
         )
 
-        if label is not None or self.layer_names[-1] in layer_names:
-            self.tensorzip.put_finish(label or self.LABEL, block_hashs)
+        if put_batch.label is not None or self.layer_names[-1] in layer_names:
+            self.tensorzip.put_finish(put_batch.label or self.LABEL, put_batch.block_hashs)
             self.tensorzip.record_flush()
 
         return result

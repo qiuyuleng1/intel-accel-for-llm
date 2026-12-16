@@ -533,7 +533,8 @@ class Benchmark:
         self.metrics(enable=1, reset=1)
         print("\nWarming up...")
         warmup_hashes = [f"warmup_{h}" for h in self.block_hashes]
-        put = self.kvstore.put(self.block_indices, warmup_hashes, description="warmup PUT")
+        put_batch = self.kvstore.prepare_put_batch(self.block_indices, warmup_hashes)
+        put = self.kvstore.put(put_batch, description="warmup PUT")
         if not self.kvstore.put_wait(put):
             raise RuntimeError("warm-up PUT did not complete")
         get = self.kvstore.get(self.block_indices, warmup_hashes, description="warmup GET")
@@ -547,11 +548,11 @@ class Benchmark:
         start = time.perf_counter()
         with torch.cuda.nvtx.range("benchmark PUT"):
             put_tasks = {}
+            put_batch = self.kvstore.prepare_put_batch(self.block_indices, self.block_hashes)
             for name in self.layer_names:
                 put_tasks.update(
                     self.kvstore.put(
-                        self.block_indices,
-                        self.block_hashes,
+                        put_batch,
                         layer_names=[name],
                         description="benchmark PUT",
                     )

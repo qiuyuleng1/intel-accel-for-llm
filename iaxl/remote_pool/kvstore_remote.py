@@ -13,6 +13,7 @@ from typing import Dict, List, Optional
 import torch
 
 from ..envs import envs
+from ..kvflow import PutBatch
 from . import rpc
 from .nixl_impl import parse_nic_ips, rdma_xfer
 from .rpc import RpcChannel, rank_port
@@ -136,14 +137,14 @@ class KVStoreRemote:
             self._mark_done(job_id, layer_idx)
         return tasks
 
-    def prepare_put_batch(self, block_indices, block_hashs):
-        return None
+    def prepare_put_batch(self, block_indices, block_hashs, label=None) -> PutBatch:
+        return PutBatch(block_indices, block_hashs, label, None)
 
-    def put(self, block_indices, block_hashs, layer_names=None, description="",
-            label=None, chunk_batch=None) -> Dict[str, RemoteTask]:
+    def put(self, put_batch, layer_names=None, description="") -> Dict[str, RemoteTask]:
         if not self.has_only_mode:
             self._sync()  # attention kernels must have written kv_caches before the daemon READs
-        return self._xfer(rpc.PUT, block_indices, block_hashs, layer_names, description, "put", label=label)
+        return self._xfer(rpc.PUT, put_batch.block_indices, put_batch.block_hashs, layer_names,
+                          description, "put", label=put_batch.label)
 
     def get(self, block_indices, block_hashs, layer_names=None, description="",
             label=None, priorities=None, bundle_id=0) -> Dict[str, RemoteTask]:

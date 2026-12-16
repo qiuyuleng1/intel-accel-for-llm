@@ -75,13 +75,6 @@ class ReqMeta:
 
 
 @dataclass
-class SaveGroup:
-    block_ids: list[int]
-    block_hashes: list[str]
-    chunk_batch: Any
-
-
-@dataclass
 class ReqState:
     num_computed_tokens: int = 0
     existence_cache: list[bool] = field(default_factory=list)
@@ -217,7 +210,7 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
         self._reqs_to_save = RequestMetadata()
         self._current_get_tasks: Optional[dict[str, Any]] = None
         self._current_put_tasks: dict[ReqId, list[dict[str, Any]]] = {}
-        self._save_groups: dict[tuple[ReqId, int], SaveGroup] = {}
+        self._put_batches: dict[tuple[ReqId, int], Any] = {}
         self._deferred_finished_req_ids: set[ReqId] = set()
         self._last_layer_name: Optional[str] = None
         # vLLM layer name -> KVStore key (the layer index as a string): short keys
@@ -769,26 +762,18 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
         group_idx = self.layer_group[layer_name]
         layer_keys = [self._layer_key[layer_name]]
         for req_id, request in metadata.reqs_to_save.requests.items():
-            save_group = self._save_groups.get((req_id, group_idx))
-            if save_group is None:
+            put_batch = self._put_batches.get((req_id, group_idx))
+            if put_batch is None:
                 block_ids, block_hashes = request.for_group(group_idx)
-                chunk_batch = None
-                if block_ids:
-                    chunk_batch = self._store().prepare_put_batch(block_ids, block_hashes)
-                save_group = SaveGroup(block_ids, block_hashes, chunk_batch)
-                self._save_groups[(req_id, group_idx)] = save_group
-            if not save_group.block_ids:
+                put_batch = self._store().prepare_put_batch(block_ids, block_hashes)
+                self._put_batches[(req_id, group_idx)] = put_batch
+            if not put_batch.block_indices:
                 continue
-            tasks = self._store().put(
-                block_indices=save_group.block_ids,
-                block_hashs=save_group.block_hashes,
-                layer_names=layer_keys,
-                chunk_batch=save_group.chunk_batch,
-            )
+            tasks = self._store().put(put_batch, layer_names=layer_keys)
             self._current_put_tasks.setdefault(req_id, []).append(tasks)
 
     def wait_for_save(self) -> None:
-        self._save_groups.clear()
+        self._put_batches.clear()
         # Mamba layers have no save hook: submit their states after forward.
         if self._connector_metadata is None or not self.has_mamba:
             return
@@ -798,12 +783,10 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
                 block_ids, block_hashes = request.for_group(index)
                 if not is_mamba or not block_ids:
                     continue
-                tasks = self._store().put(
-                    block_indices=block_ids,
-                    block_hashs=block_hashes,
-                    layer_names=layer_names,
-                    label="mamba",
+                put_batch = self._store().prepare_put_batch(
+                    block_ids, block_hashes, label="mamba"
                 )
+                tasks = self._store().put(put_batch, layer_names=layer_names)
                 self._current_put_tasks.setdefault(req_id, []).append(tasks)
 
     def get_finished(

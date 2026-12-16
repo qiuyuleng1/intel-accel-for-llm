@@ -265,7 +265,8 @@ class KVStoreService:
         indices, hashes, layer_idx, desc, label, priorities, bundle_id = unpack_blocks(payload)
         names = [self.layer_names[i] for i in layer_idx] or None
         if is_put:
-            tasks = self.kvstore.put(indices, hashes, names, desc, label=label or None)
+            put_batch = self.kvstore.prepare_put_batch(indices, hashes, label=label or None)
+            tasks = self.kvstore.put(put_batch, names, desc)
         else:
             layer_priorities = None
             if priorities:

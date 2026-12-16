@@ -170,6 +170,8 @@
 
 #### 实施记录（2026-12-15，分支`perf/kvstore-hotpath-refine-dev`，已提交到本地，未推送）
 
+2026-12-16补充：本小节记录的是第一次提交时的状态。之后接口又改过（`SaveGroup`已删除，`put()`改为只收`PutBatch`等），现状以第13节为准；编译与测试记录见第11节和第13节。
+
 状态：代码已改；没有编译，没有运行任何测试。C++能否编译通过、行为是否正确、性能是否达到预期，都还没有验证。验证脚本已写好（`tests/hotpath_refine_dev/`下的`sync_to_l20.sh`、`run_verify_l20.sh`、`test_chunk_batch.py`），还没有运行过。
 
 实际改动量【git统计】：7个文件，`+109/-54`行。
@@ -463,7 +465,7 @@ new_test: /home/pese/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath_refine_dev/t
 |`kv_pool::make_chunk_labels()`（`kv_pool.h`，9行）：把2,000个块哈希拼成2,000个完整标签|社区初始提交`8019129`|没有调用方。「重复查表」的commit`0f2599e`之前，唯一的调用方是后台压缩任务（`iaxl/csrc/torch_ext/zip.cpp`）|删9行|倾向删。是「重复查表」的commit`0f2599e`造成的死代码。拼单个完整标签的`make_chunk_label()`还有2处调用，不动|
 |`lookup_cache`参数的默认值`nullptr`，以及“没传就用函数里的临时`LookupCache`”的分支。读入口`Mem::get(label, 层名, 块哈希列表)`和新的写入口各一处|「重复查表」的commit`0f2599e`新加|产品代码的两处调用（`zip.cpp`的后台解压任务、后台压缩任务）都传了`LookupCache`。不传的只有C++单测里“带`LookupCache`和不带`LookupCache`结果相同”的对比|改成必须传，约-4行；单测的对比要改写|留。读入口不传时行为和改动前相同，PR#53定下的调用写法不用改|
 
-### 12.3 处理结果（2026-12-16，代码已改，未提交；已在远程L20编译并通过测试）
+### 12.3 处理结果（2026-12-16，已在远程L20编译并通过测试，已提交到本地）
 
 用户决定：除了`StagingAlloc.indices`的Python属性和`lookup_cache`参数的默认值`nullptr`两处保留，其余都清理；`Mem`只留一个`put`，在社区原有的`put`和`put_unlocked`上直接改，代码写法和社区一致。
 
@@ -512,4 +514,82 @@ Python接口`Mem.put`：用户决定保留，参数跟着C++的`put`改成`label
 
 ```text
 remote_results: /home/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath_refine_dev/results/verify_l20_20261216_105149
+```
+
+## 13.「重复转换与拷贝」同类问题的清理（2026-12-16，已提交到本地；已在远程L20和本机编译并通过测试）
+
+起因：「重复查表」的`put`被指出四类问题（同名函数并排放、不按文件原有写法、没用的代码没清、名字含义不明）后，按同样的标准复查了「重复转换与拷贝」的代码。
+
+本节用到的名字：
+- `ChunkBatch`：一个请求各层共用的C++小对象，装着label、块哈希、GPU块下标；Python变量名和C++参数名都叫`chunk_batch`。
+- `PutBatch`：本轮新增的Python小对象（定义在`iaxl/kvflow/flow.py`，两种存储共用），装着块下标列表、块哈希列表、label，以及这三样的C++形式`chunk_batch`（远端存储里为None）。
+- `StagingAlloc`：CPU暂存区的借用凭条。
+
+### 13.1 查出的问题和处理【源代码】
+
+|问题|处理|
+|---|---|
+|同名的函数有两个：Python里`Context.xfer_chunks_batch`有两个同名入口，我加的那个只写在绑定文件里，C++的`Context`类里没有|换成`Context`类里正式的C++函数`xfer_staged_chunks(chunk_batch, allocation)`：声明在`context.h`，实现在`xfer.cpp`，绑定写法和社区一致。社区原有的`xfer_chunks_batch`（收两个整数列表，`iaxl/tensor_ops.py`的`SliceCopier.copy()`在用）不动|
+|同一份数据传两遍：`KVFlow.put()`、`KVStoreLocal.put()`、connector的`SaveGroup`都同时带着三个列表和`chunk_batch`|新增`PutBatch`，只在`prepare_put_batch(block_indices, block_hashs, label=None)`里创建；两种存储的`put(put_batch, layer_names, description)`只收`PutBatch`；`KVFlow.put(chunk_batch, tensor_keys, description, skip_compression_count)`只收`chunk_batch`；connector的`SaveGroup`删除，改为每个（请求，层组）存一个`PutBatch`。`put()`的调用方都改成先`prepare_put_batch()`再`put()`：connector的逐层保存、mamba层保存、远端daemon（`iaxl/remote_pool/rpc.py`）、仓库自带基准脚本（`benchmark/kvstore/kvstore_benchmark.py`）|
+|同一个东西两个名字：C++里叫`batch`，Python里叫`chunk_batch`；`prepare_put_batch()`返回的东西叫`chunk_batch`|C++统一成`chunk_batch`；`prepare_put_batch()`现在返回`PutBatch`，名字对上了|
+|被忽略的参数：`KVStoreRemote.put()`的`chunk_batch`参数不使用，`KVStoreRemote.prepare_put_batch()`固定返回None|随`PutBatch`一起消失：`KVStoreRemote.prepare_put_batch()`返回装着列表的`PutBatch`，`KVStoreRemote.put()`从`PutBatch`里取列表发RPC|
+|一行说明文字超过100列（`KVFlow.put()`）|`KVFlow.put()`改参数后，那一行已不存在|
+
+附带改动：
+- `ChunkBatch`的Python绑定加了`__len__`（取块数），`KVFlow.put()`不再收列表后靠它知道有多少块。
+- 写路径的`Task`（每层一个的任务对象）不再填`label`和`chunk_labels`。这两个字段只在`Task.__repr__`里出现，代码里没有别处读。
+- `prepare_put_batch()`的`label`参数加回来了（12.3里删过），调用方是mamba层保存和远端daemon。
+- 仓库自带基准脚本的PUT改为“建一次`PutBatch`、各层共用”，和connector的用法一致。之后跑出的PUT吞吐不能和旧结果直接比较。
+
+### 13.2 改动量【git统计】
+
+本轮11个文件，`+104/-121`行。整个分支相对上游`main`：产品代码11个文件`+272/-151`行，C++单测`+74/-7`行，基准脚本`+4/-3`行。
+
+### 13.3 编译与测试（远程L20，环境和步骤同第11节）【实测】
+
+被测代码是未提交的工作区，远程和本地`git diff`的md5都是`eb0bcec23539cef993a5458db97e07d9`。整套用时3分2秒。
+
+|测试|结果|
+|---|---|
+|编译（README的命令）|通过，35秒，`build.log`里0行编译错误|
+|C++单测`iaxl/csrc/test/kv_pool_test.cpp`|36项检查全部通过|
+|仓库自带Python单测`tests/iaxl_unittest.py`|2个用例通过|
+|`tests/hotpath_refine_dev/test_chunk_batch.py`，QAT+IAA压缩、Intel DSA拷贝|5个用例通过（用例已按新的`put()`改写）|
+|`tests/hotpath_refine_dev/test_chunk_batch.py`，关闭压缩、CUDA拷贝|5个用例通过|
+|仓库自带基准`kvstore_benchmark.sh --ranks 2 --data-source mock`|2个rank的数据回读校验都通过；PUT 17.924GiB/s、GET 15.783GiB/s（单次运行，不是性能结论）|
+|端到端：`Qwen3-32B`，两个相同的长输入请求|输入7,081 tokens；第一个请求命中0 tokens（3447.77ms），第二个请求命中7,072 tokens（564.69ms）；两次都回答`NEON-DRAGON-7421`，无乱码|
+
+- 端到端服务日志里`ERROR`、`IAXL check failed`、`Traceback`、`cache miss on unzip`、`StagingPool exhausted`各0行。测试结束后vLLM已停，GPU 0和GPU 1显存0MiB。
+- 没有覆盖：远端存储`KVStoreRemote.put()`和远端daemon（需要RDMA环境）；Python接口`Mem.put`；端到端运行中发生淘汰；CPU推理的原地模式；改动前后的性能对比。前两处的代码本轮改过，只验证到编译或语法检查通过。
+- mamba层保存在远程L20上测不到（远程机器上没有含mamba层的模型），已在本机补测，见13.4。
+
+```text
+remote_results: /home/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath_refine_dev/results/verify_l20_20261216_112839
+```
+
+### 13.4 本机补测：含mamba层的`Qwen3.8-27B`答两遍GSM8K（2026-12-16）【实测】
+
+目的：覆盖mamba层保存。connector在`wait_for_save()`里用`prepare_put_batch(block_ids, block_hashes, label="mamba")`加`put(put_batch, layer_names=layer_names)`保存mamba层状态，这段代码本轮改过。connector的`get_num_new_matched_tokens()`判断命中时，要求命中的最后一块存有mamba状态（用`has(block_hashes, label="mamba")`查）【源代码】，所以第二遍全部命中就说明mamba状态存进去了、也读出来了。
+
+环境：本机`h8263-6000d`，GPU 4–7（RTX 6000D），`TP=4`，`QAT device` 4、5、6、7，QAT+IAA压缩，Intel DSA拷贝，DDR池120GB，暂存区16GB；容器`iaxl-refine-qiuyu`（镜像`vllm-iaxl-dev-pr70:1.6.0`，vLLM 0.29.0）。被测代码和13.3在远程L20上测的代码逐字节相同：只算代码文件的`git diff`，md5两边都是`eb0bcec23539cef993a5458db97e07d9`。
+
+做法：GSM8K取200题，每题前面带26个示例，并发50，`temperature=0`，`max_tokens=2048`；同样的200题连续答两遍，第一遍写缓存，第二遍从缓存加载。输入长度最小5,413、平均5,450.3、中位数5,445.5、最大5,523 tokens；`block_size`由vLLM自动选为784。脚本是`tests/hotpath_refine_dev/run_gsm8k_6000d.sh`，流程和参数沿用旧仓库的`tests/e2e_opt12_dev/run_gsm8k_pr.sh`。整套用时8分34秒，其中vLLM启动300秒。
+
+|项目|第一遍（写缓存）|第二遍（从缓存加载）|
+|---|---|---|
+|准确率|0.98（196/200）|0.975（195/200）|
+|有乱码的回答|0|0|
+|请求的加载情况（200个请求）|整段加载184，部分加载15，没有加载1|整段加载200|
+|每个请求加载的tokens：最小/平均/中位数/最大|0/4680.5/4704/4704|4704/4762.8/4704/5488|
+|用时|80秒|77秒|
+
+- “整段加载”：输入里能加载的整块全部来自缓存（输入最后一个token必须重新计算，所以是6或7个整块，即4,704或5,488 tokens）。第一遍也有加载，是因为200题共用前面的26个示例。
+- 第二遍比第一遍少对1题（第93题，标准答案36）：第一遍用1,898个输出tokens答出36；第二遍推理过程正常、无乱码，但写满了`max_tokens=2048`还没给出最终答案。RTX 6000D上同一输入、`temperature=0`的输出本来就不逐字节稳定（两遍逐字节相同的回答是137/200）。
+- 对照（旧仓库的旧实现，2026-12-15，同一台机器同一套参数）：两遍准确率都是0.975，第二遍整段加载200，乱码0。
+- 服务日志里`ERROR`、`IAXL check failed`、`Traceback`、`cache miss on unzip`、`StagingPool exhausted`各0行。测试结束后vLLM已停，GPU 4–7显存0MiB。
+
+```text
+local_results: /home/pese/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath_refine_dev/results/gsm8k_6000d_20261216_033651
+summary: /home/pese/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath_refine_dev/results/gsm8k_6000d_20261216_033651/Qwen3.8-27B/summary.json
+serve_log: /home/pese/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath_refine_dev/results/gsm8k_6000d_20261216_033651/Qwen3.8-27B/serve.log
 ```
