@@ -96,9 +96,13 @@ on_exit() {
 trap on_exit EXIT
 trap 'exit 130' INT TERM
 
-run_chunk_batch_test() {
-    local mode_name=$1
-    local mode_exports=$2
+ZIP_DSA_EXPORTS="export IAXL_KV_COMPRESSION=1 IAXL_QAT_ZIP_ENABLE=1 IAXL_IAA_ZIP_ENABLE=1 IAXL_CPU_ZIP_ENABLE=0 IAXL_DSA_GD_ENABLE=1 IAXL_DSA_H2D_CROSSOVER_KB=$DSA_CROSSOVER_KB IAXL_DSA_D2H_CROSSOVER_KB=$DSA_CROSSOVER_KB"
+RAW_CUDA_EXPORTS="export IAXL_KV_COMPRESSION=0 IAXL_QAT_ZIP_ENABLE=0 IAXL_IAA_ZIP_ENABLE=0 IAXL_CPU_ZIP_ENABLE=0 IAXL_DSA_GD_ENABLE=0"
+
+run_kvstore_unit_test() {
+    local test_name=$1
+    local mode_name=$2
+    local mode_exports=$3
     docker exec -w "$REPO_DIR" "$CONTAINER_NAME" bash -lc "
 set -eo pipefail
 export CUDA_VISIBLE_DEVICES='$GPUS'
@@ -109,10 +113,10 @@ export IAXL_DDR_POOL_SIZE_GB=4
 export IAXL_STAGING_POOL_SIZE_GB=1
 export IAXL_API_CONTROLLER_PORT='$CONTROLLER_PORT'
 export IAXL_API_WORKER_BASE_PORT='$WORKER_BASE_PORT'
-export IAXL_CACHE_DIR='$RESULTS_DIR/kvcache_unit_$mode_name'
+export IAXL_CACHE_DIR='$RESULTS_DIR/kvcache_unit_${test_name}_$mode_name'
 source setvars.sh
 export LD_PRELOAD=\"\$IAXL_LD_PRELOAD\${LD_PRELOAD:+:\$LD_PRELOAD}\"
-python3 tests/hotpath_refine_dev/test_chunk_batch.py -v
+python3 tests/hotpath_refine_dev/$test_name.py -v
 "
 }
 
@@ -222,12 +226,18 @@ CUDA_VISIBLE_DEVICES='${GPUS%%,*}' IAXL_QAT_DEVICES='${QAT_DEVICES%%|*}' python3
 " || exit 1
 
 log "=== 7. tests/hotpath_refine_dev/test_chunk_batch.py (QAT+IAA compression, DSA copies) ==="
-run_chunk_batch_test zip "export IAXL_KV_COMPRESSION=1 IAXL_QAT_ZIP_ENABLE=1 IAXL_IAA_ZIP_ENABLE=1 IAXL_CPU_ZIP_ENABLE=0 IAXL_DSA_GD_ENABLE=1 IAXL_DSA_H2D_CROSSOVER_KB=$DSA_CROSSOVER_KB IAXL_DSA_D2H_CROSSOVER_KB=$DSA_CROSSOVER_KB" || exit 1
+run_kvstore_unit_test test_chunk_batch zip "$ZIP_DSA_EXPORTS" || exit 1
 
 log "=== 8. tests/hotpath_refine_dev/test_chunk_batch.py (no compression, CUDA copies) ==="
-run_chunk_batch_test raw "export IAXL_KV_COMPRESSION=0 IAXL_QAT_ZIP_ENABLE=0 IAXL_IAA_ZIP_ENABLE=0 IAXL_CPU_ZIP_ENABLE=0 IAXL_DSA_GD_ENABLE=0" || exit 1
+run_kvstore_unit_test test_chunk_batch raw "$RAW_CUDA_EXPORTS" || exit 1
 
-log "=== 9. benchmark/kvstore/kvstore_benchmark.sh --ranks $TP_SIZE --data-source mock (AGENTS.md example) ==="
+log "=== 9. tests/hotpath_refine_dev/test_put_cur_stream_event.py (QAT+IAA compression, DSA copies) ==="
+run_kvstore_unit_test test_put_cur_stream_event zip "$ZIP_DSA_EXPORTS" || exit 1
+
+log "=== 10. tests/hotpath_refine_dev/test_put_cur_stream_event.py (no compression, CUDA copies) ==="
+run_kvstore_unit_test test_put_cur_stream_event raw "$RAW_CUDA_EXPORTS" || exit 1
+
+log "=== 11. benchmark/kvstore/kvstore_benchmark.sh --ranks $TP_SIZE --data-source mock (AGENTS.md example) ==="
 docker exec -w "$REPO_DIR" "$CONTAINER_NAME" bash -lc "
 set -eo pipefail
 export CUDA_VISIBLE_DEVICES='$GPUS'
@@ -241,7 +251,7 @@ if (( BENCHMARK_RC != 0 )) || grep -q "FAIL" "$RESULTS_DIR/kvstore_benchmark.log
     exit 1
 fi
 
-log "=== 10. E2E: two identical >2k-token requests on $(basename "$MODEL_PATH") (TP=$TP_SIZE, GPUs $GPUS) ==="
+log "=== 12. E2E: two identical >2k-token requests on $(basename "$MODEL_PATH") (TP=$TP_SIZE, GPUs $GPUS) ==="
 check_gpus_free
 SERVE_LOG="$RESULTS_DIR/e2e_serve.log"
 CACHE_DIR="$RESULTS_DIR/kvcache_e2e"

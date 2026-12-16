@@ -7,6 +7,7 @@
 - 状态（2026-12-15）：「重复转换与拷贝」已改代码并提交到本地开发分支（commit`b326839`），已在远程L20编译并通过测试，记录见第11节。「重复查表」已按5.2改了代码并提交到本地开发分支（commit`0f2599e`），已在远程L20编译并通过测试，记录见5.2末尾的“编译与测试记录”。两条都没有做改动前后的性能对比。其余2条只有计划，所有“估算”都没有写代码验证。
 - 状态补充（2026-12-16）：「`has_and_touch`」已改代码并提交到本地开发分支，已在远程L20编译并通过测试，记录见5.3末尾的“实施记录”。只剩「`_allocate()`等待循环」只有计划。
 - cuda put sync那一条仍在测试，本文档没有看。
+- 状态补充（2026-12-16，晚些时候）：上一行说的cuda put sync那一条在本文档里叫「`put()`堵塞同步」，已改代码并提交到本地开发分支，已在远程L20编译并通过测试，记录见5.5。没有做端到端的性能对比。
 
 本文档里4条优化统一用下面的名字，不用编号指代：
 
@@ -16,6 +17,8 @@
 |「重复查表」|读和写每层都重新查一遍`Mem`的哈希表|`2d6dfc8`，以及`0bd58b4`里的`Mem::put_cached`|
 |「`has_and_touch`」|SQLite的`has`和`touch`合并成一次调用，`has`不再等后台`touch`|`a9ef49b`|
 |「`_allocate()`等待循环」|`StagingPool`满载时`KVFlow._allocate()`的等待回收循环|`8557df4`|
+
+另有一条「`put()`堵塞同步」（`KVFlow.put()`每层在主线程等GPU算完）。旧PR分支里没有这一条，只在旧仓库的开发分支上做过（commit`55b7662`），见5.5。
 
 ## 2.代码基线与分支【git核对】
 
@@ -384,6 +387,112 @@ stopped_run_after_deletion: /home/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath
 - 端到端：把`IAXL_STAGING_POOL_SIZE_GB`调小到正式计时窗口内也会触发等待，报`scratch_wait_count`、等待合计、TTFT平均值和中位数。
 
 具体怎样改，等「重复转换与拷贝」做完后再给方案。
+
+### 5.5「`put()`堵塞同步」
+
+`KVFlow.put()`里的堵塞同步在干什么【源代码】：
+- 调用链：vLLM每算完一层attention调`KVShrinkConnector.save_kv_layer()`→`KVStoreLocal.put()`→`KVFlow.put()`（每次只带1层）→C++的`Context::xfer_wait_cur_stream(sync_cur_stream=True)`→`cudaStreamSynchronize(cur_stream)`。全程在Worker的Python主线程，也就是跑模型前向的线程。
+- `cur_stream`是vLLM跑前向用的CUDA stream（GPU上的一条任务队列，主线程把计算任务放进去就返回，GPU在后面按顺序算）。`cudaStreamSynchronize(cur_stream)`让主线程原地等，直到GPU把这一层的KV算完写进显存。搬运和压缩本来就是后台线程做的，主线程只等这一件事。
+- 必须等的原因：Intel DSA从CPU侧直接读显存，不经过CUDA stream，GPU不会替Intel DSA排队；不等就可能读到没写完的KV。
+- 来源：社区初始提交`8019129`就有【git核对】。
+
+堵塞的代价【源代码】：
+- 主线程停在第i层，不能提前把后面的GPU任务放进队列。GPU算完第i层后队列是空的，要等主线程做完`put()`剩下的活才有任务可算，每层一个空档。
+- 空档长度约等于主线程每层做`put()`自己花的时间，和要存的块数成正比。命中率100%时没有块要存，`save_kv_layer()`不调`put()`，收益为0。
+
+旧仓库开发分支怎样做【源代码】【git统计】：
+- 旧仓库`/home/pese/qiuyu/iaxl_kvstore_hotpot`开发分支`perf/kvstore-hotpath-opt-dev`的commit`55b7662`，7个C++文件`+132/-14`行。主线程用`cudaEventRecord`在`cur_stream`上记一个事件，后台`D2H`线程（每个Worker进程里一个，按先进先出执行显存到CPU暂存区的搬运）用`cudaEventSynchronize`等这个事件。
+- 体量膨胀在：新写按GPU分桶的事件池`BlockingEventPool`（事件带`cudaEventBlockingSync`标志）；新增3个后端接口，cuda、xpu、cpu、rdma四个后端各实现一遍。
+- 没解决的问题【实测，读已有日志】：本机6000D上出现过1次60.09秒卡顿（vLLM刚启动后的第一条冷请求，prefill和第1个输出token正常，之后停了约59秒自己恢复，没有报错）。之后同一份二进制7次冷启动173条请求没有复现，根因没有找到。
+
+#### 实施记录（2026-12-16，分支`perf/kvstore-hotpath-refine-dev`，已提交到本地）
+
+状态：代码已改，已在远程L20编译并通过测试。没有做端到端的性能对比。
+
+改法【源代码】：
+- 等待不取消，换成后台`D2H`线程去等。主线程从社区现成的事件池取一个事件（`event_acquire`），在`cur_stream`上记下（新接口`context_record_cur_event`）就返回；“等这个事件”（`event_synchronize`）和“归还事件”（`event_release`）作为一个任务排进`D2H`线程的队列。`D2H`线程只有一个、先进先出，所以每层的搬运一定排在“等这一层算完”之后。
+- 新接口是可选的，只有CUDA后端提供：接口表`Ops`的最后一项，CUDA编译时填，其他编译留空。`Context::xfer_wait_cur_stream`遇到留空就走原来的堵塞分支。同一张接口表里的`copy_wait`已经是这种写法。
+- `xpu.cpp`、`cpu.cpp`、`rdma.cpp`一行没动，行为和改动前一样。
+- `context_sync_cur`和`gpu_stream_synchronize`保留（用户决定：以后可能要回退）。回退办法是删掉`xfer.cpp`里新加的11行。
+- 没有带`cudaEventBlockingSync`（用户决定）。等待期间`D2H`线程和改动前的主线程一样，按CUDA默认方式等。
+- 没有调`cudaSetDevice`：`cuda.cpp`里调了`cudaSetDevice`并且有调用方的3个函数都由后台线程执行，调用方线程上没有；社区代码本来就在`OMP-Main`线程里不调`cudaSetDevice`等事件（`Context::xfer_wait()`）。
+
+实际改动量【git统计】：产品代码4个文件`+24/-4`行，Python 0行。
+
+|文件|实际新增/删除（行）|改了什么|
+|---|---|---|
+|`iaxl/csrc/torch_ext/xfer.cpp`|+11/-0|`Context::xfer_wait_cur_stream`：后端提供了`context_record_cur_event`就只记事件、让`D2H`线程等；原来的堵塞分支没动|
+|`iaxl/csrc/include/kv_xfer.h`|+7/-2|声明`context_record_cur_event`（只在CUDA编译时）；接口表`Ops`最后加一项，CUDA编译时填，其他编译留空|
+|`iaxl/csrc/kv_xfer/cuda.cpp`|+4/-0|`context_record_cur_event`：在`cur_stream`上`cudaEventRecord`|
+|`iaxl/csrc/torch_ext/torch_ext.cpp`|+2/-2|`xfer_wait_cur_stream`的说明文字|
+
+修正记录：第一版改了7个文件，给xpu、cpu、rdma三个后端也加了`context_record_cur_event`。问题有两个：xpu的行为跟着变了，而本机和L20都没有Intel GPU可测；cpu和rdma多了只为凑接口的代码。用户指出后改成上面的可选接口。这类问题应该在写代码之前就拦住。
+
+编译与测试（远程L20，环境同第11节）【实测】：
+
+脚本`tests/hotpath_refine_dev/run_put_cur_stream_l20.sh`按顺序做：把`iaxl/csrc`临时还原成commit`98d481b`的版本并编译，恢复源码，跑微基准；再跑`run_verify_l20.sh`（编译改动后的版本、全部单元测试、端到端）；最后在改动后的编译产物上再跑微基准。完整跑了两次：第一次被测的是7个文件的版本，第二次是最终的4个文件版本。两个版本在CUDA上执行的代码相同。
+
+|测试|第一次（7个文件的版本）|第二次（最终代码）|
+|---|---|---|
+|编译（README的命令）|通过|通过|
+|C++单测`iaxl/csrc/test/kv_pool_test.cpp`|通过|通过|
+|`tests/hotpath_refine_dev/test_record_has_and_touch.py`|7个用例通过|7个用例通过|
+|仓库自带Python单测`tests/iaxl_unittest.py`|2个用例通过|2个用例通过|
+|`tests/hotpath_refine_dev/test_chunk_batch.py`，两种配置|各5个用例通过|各5个用例通过|
+|`tests/hotpath_refine_dev/test_put_cur_stream_event.py`，两种配置|各2个用例通过|各2个用例通过|
+|仓库自带基准`kvstore_benchmark.sh --ranks 2 --data-source mock`|数据回读校验通过|数据回读校验通过|
+|端到端：`Qwen3-32B`，`TP=2`，两个相同的7,081 tokens请求|冷请求3426.5ms，命中请求561.77ms，命中7,072 tokens，回答正确，服务日志0行`ERROR`|冷请求3426.83ms，命中请求560.41ms，命中7,072 tokens，回答正确，服务日志0行`ERROR`|
+
+- 改动前的代码同一个端到端是3416.89ms和561.17ms（见5.3）。冷请求各只有1个样本，看不出差别。
+- 端到端用2张GPU，rank 1在非0号GPU上走的就是不调`cudaSetDevice`的路径。
+
+`test_put_cur_stream_event.py`的2个用例（32层，每层先排3个慢的GPU矩阵乘法，再排“把64个块写成新值”，然后立刻`put()`这一层；QAT+IAA压缩加Intel DSA搬运、不压缩加CUDA搬运各跑一遍）：
+- 全部`put()`返回的时间小于GPU算完时间的一半（第二次运行是2.65ms对117.43ms、3.25ms对118.51ms），并且读回来的是GPU最后写进去的值，逐位一致。
+- `put()`还在等GPU的时候立刻`get`同一批块，读回来的数据逐位一致。
+
+微基准【实测】：`tests/hotpath_refine_dev/bench_put_cur_stream.py`。配置：L20的GPU 0，64层，每块16KB（`Qwen3-32B`在`TP=2`时的块大小），QAT+IAA压缩，Intel DSA搬运，`IAXL_STAGING_POOL_SIZE_GB=4`，`IAXL_DDR_POOL_SIZE_GB=64`。每层先排GPU任务（4096×5120乘5120×1024的矩阵乘法，1个或50个）再`put()`这一层。每种配置预热1轮、计时10轮。每层50个GPU任务时一步约1.26秒，接近真实prefill的量级。下面两张表是第二次运行（最终代码）的数据。
+
+一步前向的完成时间（主线程提交完并且GPU算完），平均/中位数（ms），n=10：
+
+|配置|改动前|改动后|存块的额外时间（平均，ms），改动前→改动后|
+|---|---|---|---|
+|每层存400块，每层1个GPU任务|30.684/30.234|24.988/25.000|5.8→0.0|
+|每层存2,000块，每层1个GPU任务|48.119/47.088|27.079/26.230|23.2→2.1|
+|每层存400块，每层50个GPU任务|1261.492/1261.684|1256.891/1256.967|9.8→0.6|
+|每层存2,000块，每层50个GPU任务|1283.566/1285.248|1260.486/1260.618|28.7→1.2|
+
+- “存块的额外时间”是同一次运行里，这一步的完成时间减去不存块时的完成时间。不存块时的完成时间（平均，ms，按表里4行的顺序）：改动前那次运行是24.867、24.967、1251.661、1254.860，改动后那次运行是25.012、25.010、1256.313、1259.257。
+- 第一次运行（7个文件的版本）同样4行：改动前28.781/28.677、37.870/37.570、1264.360/1264.163、1287.704/1288.292，改动后25.024/25.025、26.755/25.445、1256.107/1256.640、1259.220/1259.433；存块的额外时间是3.9→0.0、12.8→1.7、10.0→0.1、29.3→0.9。
+- 每层50个GPU任务的两行两次运行吻合：每个存块的前向步省约10ms（每层400块）和约28ms（每层2,000块），是约1.26秒一步的0.7%和2.2%。
+- 每层1个GPU任务的两行，改动前的数字两次运行相差大（每层2,000块是37.870对48.119），只能看方向。
+
+块全部压缩进内存池的时间，平均/中位数（ms），n=10：
+
+|配置|改动前|改动后|
+|---|---|---|
+|每层存400块，每层1个GPU任务|40.156/40.178|34.189/33.777|
+|每层存2,000块，每层1个GPU任务|186.417/186.539|160.968/160.860|
+|每层存400块，每层50个GPU任务|1261.749/1261.941|1257.925/1258.050|
+|每层存2,000块，每层50个GPU任务|1284.247/1285.960|1264.801/1264.829|
+
+- 前两行不能当结论：“每层存2,000块，每层1个GPU任务”在第一次运行里是变慢6.0%（180.077→190.944），第二次是变快13.7%，而两个版本在CUDA上执行的代码相同。
+
+没有覆盖：
+- 端到端的性能对比。按上面的绝对值折算：旧总结文档里6000D、`TP=8`、32k输入、命中80%、并发1的基线平均TTFT是1176.95ms，省10ms约是0.8%【估算】。
+- 每个编译版本每次运行只跑了1个进程；不存块的参照在两个进程之间相差最多0.6%。GPU负载是矩阵乘法模拟的，不是真实模型。
+- xpu、cpu、rdma三种后端没有编译也没有运行；`xpu.cpp`、`cpu.cpp`、`rdma.cpp`和commit`98d481b`逐字节一致。
+- 含mamba层的混合模型（mamba层在`KVShrinkConnector.wait_for_save()`里一次`put()`多层，同样走`xfer_wait_cur_stream(sync_cur_stream=True)`）没有重测；GSM8K没有重跑。
+- 60秒卡顿：两次运行各1次冷启动都没有出现，对偶发问题不构成证据。本次实现没有带`cudaEventBlockingSync`，和出过卡顿的旧实现不同，和卡顿是否有关不知道【不确定】。
+
+```text
+first_run_7_files: /home/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath_refine_dev/results/put_cur_stream_l20_20261216_170524
+first_run_verify: /home/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath_refine_dev/results/verify_l20_20261216_170724
+second_run_final_code: /home/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath_refine_dev/results/put_cur_stream_l20_20261216_171842
+second_run_verify: /home/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath_refine_dev/results/verify_l20_20261216_172036
+old_repo_commit: 55b7662 (/home/pese/qiuyu/iaxl_kvstore_hotpot, branch perf/kvstore-hotpath-opt-dev)
+old_stall_run: /home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/results/debug_opt6_6000d_20261215_031151
+old_no_repro_run: /home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/results/repro_opt6_stall_6000d_20261215_052847
+```
 
 ## 6.旧PR分支里与4条优化无关的改动【源代码】
 
