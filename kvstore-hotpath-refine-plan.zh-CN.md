@@ -5,6 +5,7 @@
 - 旧PR分支`perf/kvstore-hotpath-opt`（仓库`/home/pese/qiuyu/iaxl_kvstore_hotpot`）实测有性能收益，但改动量是`+1,442/-478`行、11个文件，无法review。
 - 本文档记录三件事：旧PR分支每条优化是怎样改的、体量膨胀在哪里、精简重做打算怎样改。
 - 状态（2026-12-15）：「重复转换与拷贝」已改代码并提交到本地开发分支（commit`b326839`），已在远程L20编译并通过测试，记录见第11节。「重复查表」已按5.2改了代码并提交到本地开发分支（commit`0f2599e`），已在远程L20编译并通过测试，记录见5.2末尾的“编译与测试记录”。两条都没有做改动前后的性能对比。其余2条只有计划，所有“估算”都没有写代码验证。
+- 状态补充（2026-12-16）：「`has_and_touch`」已改代码并提交到本地开发分支，已在远程L20编译并通过测试，记录见5.3末尾的“实施记录”。只剩「`_allocate()`等待循环」只有计划。
 - cuda put sync那一条仍在测试，本文档没有看。
 
 本文档里4条优化统一用下面的名字，不用编号指代：
@@ -274,6 +275,81 @@ remote_log: /home/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath_refine_dev/resu
 旧PR分支多余的部分【源代码】：重写了与优化无关的`is_persisted`和`submit`；`submit`、`touch`、`has`的绑定换成手写提取；用原子计数+守卫+try/catch判断“是否要等写入”。
 
 打算怎样改：三件事都保留，各自最小实现，`is_persisted`和`submit`不动；“是否要等写入”改成更简单的规则：查询前只等`submit`，不等`touch`。预计`Record`源文件改动减半【估算】。
+
+#### 实施记录（2026-12-16，分支`perf/kvstore-hotpath-refine-dev`，已提交到本地）
+
+状态：代码已改，已在远程L20编译并通过测试。
+
+基线里调度器每个新请求先`Record.has()`再`Record.touch()`，有三处浪费，本次全部去掉：
+
+|名字|浪费在哪|怎样去掉|
+|---|---|---|
+|「重复转换」|同样的2,000个块哈希从Python交给C++两次，拼键两次，加锁两次；不存在的块也各执行一次UPDATE|新增`Record::has_and_touch()`：加一次锁，拼一次键，查完只把存在的块交给后台线程`TZ-REC`刷新|
+|「查询等刷新」|`has`第一行要等后台线程把任务全部做完，调度器进程里等的就是上一个请求的刷新|查询改走单独的只读连接；`has`只在有还没等过的`submit`时才等|
+|「现编SQL」|`has`每次拼3条带几百个问号的SQL并现场编译，查到的键还要进一次临时集合|改成一条预编译的单块查询，在一个读事务里执行2,000次|
+
+实际改动量【git统计】：产品代码5个文件`+113/-83`行（估算是约`+103/-75`行）。
+
+|文件|实际新增/删除（行）|改了什么|
+|---|---|---|
+|`iaxl/csrc/kv_pool/record.cpp`|+90/-69|新增`has_and_touch`；新增只读连接`read_db_`和预编译的单块查询`has_stmt_`；查询部分改成内部函数`has_locked`；`touch`的函数体改成内部函数`touch_locked`；新增布尔成员`unsynced_submit_`；删除`Record::touch`|
+|`iaxl/csrc/include/kv_pool.h`|+3/-2|声明`has_and_touch`，删除`touch`的声明|
+|`iaxl/csrc/torch_ext/torch_ext.cpp`|+11/-10|Python绑定：新增`has_and_touch`，删除`touch`；`has`的说明文字改为“只等`submit`”|
+|`iaxl/kvflow/flow.py`|+6/-0|`KVFlow.has_and_touch()`，写法和旁边的`KVFlow.has()`一样|
+|`iaxl/kvstore/kvstore.py`|+3/-2|has-only模式（调度器进程）调一次`has_and_touch`，代替原来的`has`加`touch`|
+
+规则【源代码】：
+- `has`和`has_and_touch`都是“加锁、调`has_locked`”；`has_and_touch`再把存在的块交给`touch_locked`。查和刷新在`Record`的同一次加锁里完成。
+- `has_locked`只在`unsynced_submit_`为真时等后台线程。`submit`把`unsynced_submit_`置为真，“全部等完”的函数`sync_locked`置为假。调度器进程从不`submit`，所以调度器的查询不再等刷新；Worker进程和远端daemon里`submit`之后的`has`照旧等。
+- 淘汰（`Record::evict`）照旧先等所有刷新做完再挑名单，租约保护不变。
+- `KVStoreLocal`里的Python锁`_evict_cond`不动。
+- `Record::touch`删除（2026-12-16用户决定）：合并后没有调用方。
+
+旧PR分支做了、本次没做：重写`is_persisted`和`submit`；绑定换成手写提取；原子计数器加守卫对象加try/catch；`touch`和`is_persisted`的SQL改预编译；前缀截断从numpy改成纯Python。
+
+编译与测试（远程L20，环境同第11节，脚本`tests/hotpath_refine_dev/run_verify_l20.sh`）【实测】：
+
+- 完整运行一次，被测的是删除`Record::touch`之前的代码，用时3分27秒，全部通过。
+- 删除`Record::touch`之后重跑，跑到端到端之前被停掉（用户决定：只删了一个没有调用方的函数，不必重跑整套）。端到端之前的各步全部通过，被测代码和提交的代码一致（测试时远程和本地`git diff`的md5都是`5972fa467f27b121a082895930577aad`，之后本地只改了本文档）。
+
+|测试|删除`Record::touch`之前的代码|删除之后的代码|
+|---|---|---|
+|编译（README的命令）|通过|通过|
+|C++单测`iaxl/csrc/test/kv_pool_test.cpp`|36项检查通过|36项检查通过|
+|`tests/hotpath_refine_dev/test_record_has_and_touch.py`|7个用例通过|7个用例通过|
+|仓库自带Python单测`tests/iaxl_unittest.py`|2个用例通过|2个用例通过|
+|`tests/hotpath_refine_dev/test_chunk_batch.py`，两种配置|各5个用例通过|各5个用例通过|
+|仓库自带基准`kvstore_benchmark.sh --ranks 2 --data-source mock`|数据回读校验通过|数据回读校验通过|
+|端到端：`Qwen3-32B`，两个相同的长输入请求|输入7,081 tokens；第二个请求命中7,072 tokens（3416.89ms→561.17ms）；两次都回答`NEON-DRAGON-7421`；服务日志0行`ERROR`|没有重跑|
+|端到端：第二个请求之后调度器的`chunks.db`|共442行，第二个请求开始后被刷新442行，等于命中的442个块|没有重跑|
+
+`test_record_has_and_touch.py`的7个用例：结果和`has`一致；`has`不改变淘汰顺序；`has_and_touch`改变淘汰顺序；不存在的块不刷新也不新建；`submit`后不等待也能查到；`has`不等刷新；另一个进程`submit`的块能查到。
+
+`Record`微基准【实测】：`tests/hotpath_refine_dev/bench_record_has.cpp`，同一台机器上把上游`main`的`record.cpp`和改完的`record.cpp`各编译一份。配置：L20，绑定CPU 0–15，`chunks.db`里10万行，每次2,000个块，连续10次，计时前有一遍不计时的预热。只测C++这一层，不含Python到C++的转换。单元格是平均/中位数（ms）：
+
+|测法|代码|命中100%|命中80%|命中0%|
+|---|---|---|---|---|
+|查加刷新，一个接一个|上游`main`（`has`加`touch`）|9.407/9.928|10.713/10.960|8.497/8.686|
+|查加刷新，一个接一个|改完（`has_and_touch`）|2.480/2.202|4.785/4.720|2.837/2.707|
+|只查|上游`main`|6.011/5.580|3.683/3.595|3.102/3.099|
+|只查|改完|4.245/4.025|2.683/2.635|2.203/2.177|
+
+- 上表是删除`Record::touch`之后那次运行的数据。删除之前那次运行（微基准当时没有预热）的“查加刷新”：上游`main`是10.765/11.384、12.663/13.043、10.063/10.219，改完是4.480/4.941、4.233/4.545、2.767/2.664。
+- 两次运行的数字波动大，只能看量级：查加刷新在上游`main`是8.5–12.7ms，改完是2.5–4.8ms。
+- “只查、命中100%”在两份代码里都比命中80%高，加了预热仍然如此，原因不明【不确定】。
+
+没有覆盖：
+- 删除`Record::touch`之后的代码没有重跑端到端。
+- 含Python到C++转换的耗时对比；端到端的性能对比。
+- 含mamba层的混合模型（调度器对label`mamba`再查一次）；远端存储`KVStoreRemote`；端到端运行中发生淘汰。
+- 社区的`iaxl/csrc/test/record_test.cpp`没有运行。没有任何编译脚本引用这个文件；文件里用了带冒号的块哈希，而现在的代码遇到带冒号的块哈希会直接中止，所以很可能已经跑不过【源代码推断】。
+
+验证脚本的一个漏洞【实测】：`run_verify_l20.sh`在vLLM启动到一半被停时，只杀掉vLLM主进程，子进程（`VLLM::EngineCore`等）会留在容器里。2026-12-16那次已手动清理，脚本没有修。
+
+```text
+full_run_before_deletion: /home/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath_refine_dev/results/verify_l20_20261216_150501
+stopped_run_after_deletion: /home/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath_refine_dev/results/verify_l20_20261216_150936
+```
 
 ### 5.4「`_allocate()`等待循环」
 

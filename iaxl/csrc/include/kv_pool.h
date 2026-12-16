@@ -213,8 +213,6 @@ class Record {
 
     void submit(const std::string &label, const std::vector<std::string> &chunk_labels);
 
-    void touch(const std::string &label, const std::vector<std::string> &chunk_labels);
-
     std::pair<std::vector<std::string>, double> evict(double after, double before,
                                                       size_t max_count, size_t min_count = 0);
 
@@ -227,6 +225,9 @@ class Record {
     void sync();
 
     std::vector<bool> has(const std::string &label, const std::vector<std::string> &chunk_labels);
+
+    std::vector<bool> has_and_touch(const std::string &label,
+                                    const std::vector<std::string> &chunk_labels);
 
     void shutdown();
 

@@ -185,19 +185,49 @@ g++ -std=c++20 -O2 -fopenmp -Iiaxl/csrc/include \
 rm -f '$RESULTS_DIR/kv_pool_test_bin'
 " || exit 1
 
-log "=== 4. Python unit test tests/iaxl_unittest.py (GPU ${GPUS%%,*}, QAT device ${QAT_DEVICES%%|*}) ==="
+log "=== 4. tests/hotpath_refine_dev/test_record_has_and_touch.py ==="
+docker exec -w "$REPO_DIR" "$CONTAINER_NAME" bash -lc "
+set -euo pipefail
+mkdir -p '$RESULTS_DIR/record_test'
+RECORD_TEST_DIR='$RESULTS_DIR/record_test' python3 tests/hotpath_refine_dev/test_record_has_and_touch.py -v
+" || exit 1
+
+log "=== 5. Record microbench, C++ only: upstream main vs this checkout (CPUs 0-15) ==="
+docker exec -w "$REPO_DIR" "$CONTAINER_NAME" bash -lc "
+set -euo pipefail
+UPSTREAM_SRC='$RESULTS_DIR/record_bench_upstream_src'
+mkdir -p \$UPSTREAM_SRC
+git archive origin/main iaxl/csrc/include iaxl/csrc/common iaxl/csrc/kv_pool/record.cpp | tar -x -C \$UPSTREAM_SRC
+g++ -std=c++20 -O2 -fopenmp -DBENCH_UPSTREAM -I\$UPSTREAM_SRC/iaxl/csrc/include \
+    tests/hotpath_refine_dev/bench_record_has.cpp \
+    \$UPSTREAM_SRC/iaxl/csrc/kv_pool/record.cpp \
+    \$(echo \$UPSTREAM_SRC/iaxl/csrc/common/*.c \$UPSTREAM_SRC/iaxl/csrc/common/*.cpp) \
+    -lsqlite3 -lpthread -o '$RESULTS_DIR/bench_record_has_upstream'
+g++ -std=c++20 -O2 -fopenmp -Iiaxl/csrc/include \
+    tests/hotpath_refine_dev/bench_record_has.cpp \
+    iaxl/csrc/kv_pool/record.cpp \
+    \$(echo iaxl/csrc/common/*.c iaxl/csrc/common/*.cpp) \
+    -lsqlite3 -lpthread -o '$RESULTS_DIR/bench_record_has_checkout'
+echo '--- upstream main'
+taskset -c 0-15 '$RESULTS_DIR/bench_record_has_upstream' '$RESULTS_DIR/bench_record_has_upstream.db'
+echo '--- this checkout'
+taskset -c 0-15 '$RESULTS_DIR/bench_record_has_checkout' '$RESULTS_DIR/bench_record_has_checkout.db'
+rm -f '$RESULTS_DIR/bench_record_has_upstream' '$RESULTS_DIR/bench_record_has_checkout'
+" || exit 1
+
+log "=== 6. Python unit test tests/iaxl_unittest.py (GPU ${GPUS%%,*}, QAT device ${QAT_DEVICES%%|*}) ==="
 docker exec -w "$REPO_DIR" "$CONTAINER_NAME" bash -lc "
 set -euo pipefail
 CUDA_VISIBLE_DEVICES='${GPUS%%,*}' IAXL_QAT_DEVICES='${QAT_DEVICES%%|*}' python3 tests/iaxl_unittest.py -v
 " || exit 1
 
-log "=== 5. tests/hotpath_refine_dev/test_chunk_batch.py (QAT+IAA compression, DSA copies) ==="
+log "=== 7. tests/hotpath_refine_dev/test_chunk_batch.py (QAT+IAA compression, DSA copies) ==="
 run_chunk_batch_test zip "export IAXL_KV_COMPRESSION=1 IAXL_QAT_ZIP_ENABLE=1 IAXL_IAA_ZIP_ENABLE=1 IAXL_CPU_ZIP_ENABLE=0 IAXL_DSA_GD_ENABLE=1 IAXL_DSA_H2D_CROSSOVER_KB=$DSA_CROSSOVER_KB IAXL_DSA_D2H_CROSSOVER_KB=$DSA_CROSSOVER_KB" || exit 1
 
-log "=== 6. tests/hotpath_refine_dev/test_chunk_batch.py (no compression, CUDA copies) ==="
+log "=== 8. tests/hotpath_refine_dev/test_chunk_batch.py (no compression, CUDA copies) ==="
 run_chunk_batch_test raw "export IAXL_KV_COMPRESSION=0 IAXL_QAT_ZIP_ENABLE=0 IAXL_IAA_ZIP_ENABLE=0 IAXL_CPU_ZIP_ENABLE=0 IAXL_DSA_GD_ENABLE=0" || exit 1
 
-log "=== 7. benchmark/kvstore/kvstore_benchmark.sh --ranks $TP_SIZE --data-source mock (AGENTS.md example) ==="
+log "=== 9. benchmark/kvstore/kvstore_benchmark.sh --ranks $TP_SIZE --data-source mock (AGENTS.md example) ==="
 docker exec -w "$REPO_DIR" "$CONTAINER_NAME" bash -lc "
 set -eo pipefail
 export CUDA_VISIBLE_DEVICES='$GPUS'
@@ -211,7 +241,7 @@ if (( BENCHMARK_RC != 0 )) || grep -q "FAIL" "$RESULTS_DIR/kvstore_benchmark.log
     exit 1
 fi
 
-log "=== 8. E2E: two identical >2k-token requests on $(basename "$MODEL_PATH") (TP=$TP_SIZE, GPUs $GPUS) ==="
+log "=== 10. E2E: two identical >2k-token requests on $(basename "$MODEL_PATH") (TP=$TP_SIZE, GPUs $GPUS) ==="
 check_gpus_free
 SERVE_LOG="$RESULTS_DIR/e2e_serve.log"
 CACHE_DIR="$RESULTS_DIR/kvcache_e2e"
@@ -351,6 +381,7 @@ time.sleep(1)
 cold_lines, cold_matched = read_connector_lines(serve_log, off0)
 
 off1 = os.path.getsize(serve_log)
+hit_started_at = time.time()
 hit_data, hit_ms = send_once()
 time.sleep(1)
 hit_lines, hit_matched = read_connector_lines(serve_log, off1)
@@ -367,6 +398,7 @@ report = {
     "prompt_tokens_req2": hit_prompt_tokens,
     "req1_elapsed_ms": round(cold_ms, 2),
     "req2_elapsed_ms": round(hit_ms, 2),
+    "req2_started_at": hit_started_at,
     "req1_matched_tokens": cold_matched,
     "req2_matched_tokens": hit_matched,
     "req1_connector_lines": cold_lines,
@@ -401,6 +433,42 @@ PY
 E2E_RC=$?
 if (( E2E_RC != 0 )); then
     exit "$E2E_RC"
+fi
+
+log "Rows of the scheduler's chunks.db that the second request refreshed:"
+docker exec -i "$CONTAINER_NAME" python3 - "$CACHE_DIR" "$RESULTS_DIR/e2e_two_requests.json" 16 << 'PY'
+import glob
+import json
+import os
+import sqlite3
+import sys
+
+cache_dir = sys.argv[1]
+with open(sys.argv[2], encoding="utf-8") as handle:
+    report = json.load(handle)
+block_size = int(sys.argv[3])
+
+db_paths = glob.glob(os.path.join(cache_dir, "**", "*_rank0", "chunks.db"), recursive=True)
+if len(db_paths) != 1:
+    raise SystemExit(f"expected one rank0 chunks.db under {cache_dir}, found {db_paths}")
+connection = sqlite3.connect(f"file:{db_paths[0]}?mode=ro", uri=True)
+total_rows = connection.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
+refreshed_rows = connection.execute(
+    "SELECT COUNT(*) FROM chunks WHERE last_access >= ?", (report["req2_started_at"],)
+).fetchone()[0]
+connection.close()
+
+hit_blocks = report["req2_matched_tokens"][-1] // block_size
+print(
+    f"{db_paths[0]}: {total_rows} rows, {refreshed_rows} refreshed since the second request "
+    f"started, {hit_blocks} blocks hit"
+)
+if refreshed_rows < hit_blocks:
+    raise SystemExit("E2E touch verification FAILED")
+PY
+TOUCH_RC=$?
+if (( TOUCH_RC != 0 )); then
+    exit "$TOUCH_RC"
 fi
 
 ERROR_LINES=$(tr '\r' '\n' < "$SERVE_LOG" | grep -cE "ERROR|IAXL check failed|Traceback")

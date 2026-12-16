@@ -457,6 +457,12 @@ class KVFlow:
         assert self.record is not None
         return self.record.has(label, chunk_labels)
 
+    @profile_func(lambda self, label, chunk_labels: f"(count={len(chunk_labels)})")
+    def has_and_touch(self, label: str, chunk_labels: List[str]) -> List[bool]:
+
+        assert self.record is not None
+        return self.record.has_and_touch(label, chunk_labels)
+
     def stop(self):
         logger.info("Stopping...")
         assert self.record is not None

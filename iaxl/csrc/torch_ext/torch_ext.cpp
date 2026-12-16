@@ -554,15 +554,6 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
             "Submit group_keys to record (async, thread-safe)", py::arg("label"),
             py::arg("chunk_labels"))
         .def(
-            "touch",
-            [](kv_pool::Record &self, const std::string &label,
-               const std::vector<std::string> &chunk_labels) {
-                py::gil_scoped_release release;
-                self.touch(label, chunk_labels);
-            },
-            "Set last_access of the given chunks to now (async)", py::arg("label"),
-            py::arg("chunk_labels"))
-        .def(
             "evict",
             [](kv_pool::Record &self, double after, double before, size_t max_count,
                size_t min_count) {
@@ -601,7 +592,17 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
                 py::gil_scoped_release release;
                 return self.has(label, chunk_labels);
             },
-            "Check if chunk groups exist in SQLite (syncs pending writes first).\n"
+            "Check if chunk groups exist in SQLite (waits for pending submits first).\n"
+            "Returns one bool per chunk_label.",
+            py::arg("label"), py::arg("chunk_labels"))
+        .def(
+            "has_and_touch",
+            [](kv_pool::Record &self, const std::string &label,
+               const std::vector<std::string> &chunk_labels) {
+                py::gil_scoped_release release;
+                return self.has_and_touch(label, chunk_labels);
+            },
+            "has(), then set last_access of the chunks that exist to now (async).\n"
             "Returns one bool per chunk_label.",
             py::arg("label"), py::arg("chunk_labels"))
         .def(
