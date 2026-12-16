@@ -57,9 +57,8 @@ int main(int argc, char **argv) {
         const std::vector<std::string> keys = {"kv:0:k", "kv:0:v", "kv:1:k"};
         const std::string d0 = "AAAA", d1 = "BBBBBB", d2 = "CC";
 
-        std::vector<char *> ptrs = {dup_buf(d0), dup_buf(d1), dup_buf(d2)};
-        std::vector<size_t> sizes = {d0.size(), d1.size(), d2.size()};
-        mem.put(keys, std::move(ptrs), sizes);
+        mem.put("kv", "k", {"0", "1"}, {dup_buf(d0), dup_buf(d2)}, {d0.size(), d2.size()});
+        mem.put("kv", "v", {"0"}, {dup_buf(d1)}, {d1.size()});
 
         CHECK(mem.size() == 3, "size() == 3 after put");
         CHECK(mem.group_count() == 2, "group_count() == 2 (kv:0, kv:1)");
@@ -87,16 +86,16 @@ int main(int argc, char **argv) {
 
     {
         kv_pool::Mem mem(0);
-        std::vector<std::string> keys;
+        std::vector<std::string> chunk_ids;
         std::vector<char *> ptrs;
         std::vector<size_t> sizes;
         for (int i = 0; i < 4; ++i) {
-            keys.push_back("kv:" + std::to_string(i) + ":k");
+            chunk_ids.push_back(std::to_string(i));
             std::string d(100, 'x');
             ptrs.push_back(dup_buf(d));
             sizes.push_back(d.size());
         }
-        mem.put(keys, std::move(ptrs), sizes);
+        mem.put("kv", "k", chunk_ids, std::move(ptrs), sizes);
         CHECK(mem.current_bytes() == 400, "current_bytes() == 400 before evict");
 
         size_t evicted = mem.evict_to_size(150);
@@ -117,7 +116,7 @@ int main(int argc, char **argv) {
 
         record.submit("kv", {"aa", "bb"});
         record.sync();
-        mem.put(keys, std::move(ptrs), sizes);
+        mem.put("kv", "k", {"aa", "bb"}, std::move(ptrs), sizes);
         CHECK(mem.unpersisted_count() == 2, "unpersisted_count() == 2 after put");
 
         auto persisted = mem.persist_groups(10);

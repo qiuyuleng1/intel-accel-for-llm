@@ -136,7 +136,7 @@ class KVStoreRemote:
             self._mark_done(job_id, layer_idx)
         return tasks
 
-    def prepare_put_batch(self, block_indices, block_hashs, label=None):
+    def prepare_put_batch(self, block_indices, block_hashs):
         return None
 
     def put(self, block_indices, block_hashs, layer_names=None, description="",

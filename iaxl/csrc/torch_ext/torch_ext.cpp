@@ -256,18 +256,19 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
 
         .def(
             "put",
-            [](kv_pool::Mem &self, const std::vector<std::string> &keys,
+            [](kv_pool::Mem &self, const std::string &label, const std::string &tensor_key,
+               const std::vector<std::string> &chunk_ids,
                const std::vector<py::bytes> &data_list) {
                 PROFILE_SCOPE("put_pyapi");
-                IAXL_CHECK(keys.size() == data_list.size(),
-                           "Mem.put: keys and data must have the same length");
+                IAXL_CHECK(chunk_ids.size() == data_list.size(),
+                           "Mem.put: chunk_ids and data must have the same length");
 
                 try {
 
                     std::vector<char *> data_ptrs;
                     std::vector<size_t> sizes;
-                    data_ptrs.reserve(keys.size());
-                    sizes.reserve(keys.size());
+                    data_ptrs.reserve(chunk_ids.size());
+                    sizes.reserve(chunk_ids.size());
 
                     for (const auto &data : data_list) {
                         char *ptr = nullptr;
@@ -286,14 +287,14 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
 
                     {
                         py::gil_scoped_release release;
-                        self.put(keys, std::move(data_ptrs), sizes);
+                        self.put(label, tensor_key, chunk_ids, std::move(data_ptrs), sizes);
                     }
                 } catch (...) {
                     IAXL_CHECK(false, "Mem.put: unexpected exception");
                 }
             },
-            "Put batch of key-value pairs (copies py::bytes to C memory)", py::arg("keys"),
-            py::arg("data_list"))
+            "Put batch of key-value pairs (copies py::bytes to C memory)", py::arg("label"),
+            py::arg("tensor_key"), py::arg("chunk_ids"), py::arg("data_list"))
 
         .def(
             "get",

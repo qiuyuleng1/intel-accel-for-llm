@@ -205,9 +205,8 @@ class KVStoreLocal:
         self,
         block_indices: List[int],
         block_hashs: List[str],
-        label: Optional[str] = None,
     ) -> ChunkBatch:
-        return ChunkBatch(label or self.LABEL, block_hashs, block_indices)
+        return ChunkBatch(self.LABEL, block_hashs, block_indices)
 
     def put(
         self,

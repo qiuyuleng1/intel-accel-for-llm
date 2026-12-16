@@ -24,7 +24,7 @@
   - `KVFlow._allocate()`的返回值从Python list改成C++对象`StagingAlloc`，并多了一个`tensor_key`参数用来查每层的`page_bytes`。`KVFlow._allocate()`里“暂存池满了就等待回收”的循环体，PR#73只改了名字，逻辑没动。
   - `KVFlow.get()`和`KVFlow.put()`新增了读取`allocation.indices`的写法：2,000个暂存页下标先从C++转成Python list，下一行再作为参数传回C++。往返转换是PR#73新引入的开销。
 - 新仓库`/home/pese/qiuyu/iaxl_kvstore_hotpot_refine`的`origin/main`是`e77d9fa`（PR#77），比`b10198b`多1笔commit。PR#77只改了`examples/`下6个文件，没有碰热路径的11个文件。
-- 新开发分支`perf/kvstore-hotpath-refine-dev`从`e77d9fa`切出，只在本地，未推送。
+- 新开发分支`perf/kvstore-hotpath-refine-dev`从上游`main`最新的一笔提交（PR#77，`e77d9fa`）切出，只在本地，未推送。
 
 ## 3.组件分工与调用链【源代码】
 
@@ -198,7 +198,7 @@
 
 ### 5.2「重复查表」
 
-旧PR分支把三件事混在commit`2d6dfc8`里【源代码】：
+旧PR分支把三件事混在「重复查表」读路径那一笔提交（`2d6dfc8`）里【源代码】：
 1. 加请求级缓存`Mem::LookupCache`：第0层查到的2,000个分组指针记下来，第1–63层直接用。约110行。
 2. 防止缓存的指针在分组被淘汰后悬空：`Mem`主表从“直接存分组”改成“存分组的共享指针”，分组加`evicted`标记，4个删除点各加约5行清理。
 3. 把分组内部“层名→数据”的字符串哈希表换成整数槽位数组，为此新增全局“层名↔槽位”映射和两个增量计数，`has`、淘汰、持久化、统计等约10个原有函数跟着改。
@@ -224,7 +224,7 @@
 |文件|实际新增/删除（行）|改了什么|
 |---|---|---|
 |`iaxl/csrc/include/kv_pool.h`|+16/-1|新增结构`LookupCache`（一个块列表对应的分组地址，加填写时的版本号）；`Mem::get(label, 层名, 块哈希列表)`加可选参数`lookup_cache`；新增和读对称的`Mem::put(label, 层名, 块哈希列表, 数据)`|
-|`iaxl/csrc/kv_pool/mem.cpp`|+130/-27|版本号`epoch_`（全进程不重复，4个删除点各1行换新值）；读入口在版本号相同时直接用记下的分组地址；新的写入口；单块读函数`get_one_unlocked`、单块写函数`put_one_unlocked`各加一个“分组已知”的入口，原函数体留在原位；`EntryGroup`移出匿名命名空间（移动2行），供头文件前置声明|
+|`iaxl/csrc/kv_pool/mem.cpp`|+130/-27|版本号`epoch_`（2026-12-16改名为`groups_version_`，见12.3；全进程不重复，4个删除点各1行换新值）；读入口在版本号相同时直接用记下的分组地址；新的写入口；单块读函数`get_one_unlocked`、单块写函数`put_one_unlocked`各加一个“分组已知”的入口，原函数体留在原位；`EntryGroup`移出匿名命名空间（移动2行），供头文件前置声明|
 |`iaxl/csrc/torch_ext/context.h`|+1/-0|`ChunkBatch`加字段`lookup_cache`|
 |`iaxl/csrc/torch_ext/zip.cpp`|+5/-5|后台解压任务调`Mem::get()`、后台压缩任务调`Mem::put()`时传`ChunkBatch`里的`lookup_cache`；写路径不再拼2,000个完整标签|
 |`iaxl/csrc/test/kv_pool_test.cpp`|+68/-0|新增一组用例：带`LookupCache`写3层、读3层，结果和不带`LookupCache`相同；命中计数不变；另一个`Mem`不复用；删除分组后重新「找分组」；有分组缺失的`LookupCache`不复用；`clear()`后全部未命中|
@@ -236,7 +236,8 @@
 
 和计划的出入：
 - 产品代码估算`+145/-40`行，实际`+152/-33`行。
-- `kv_pool::make_chunk_labels()`（社区原有，拼完整标签）改完后没有调用方，没有删。
+- `kv_pool::make_chunk_labels()`（社区原有，拼完整标签）改完后没有调用方，当时没有删；2026-12-16已删，见12.3。
+- 本节的表是「重复查表」第一次提交时的状态。2026-12-16又做了清理和改名（`Mem`只留一个`put`，`epoch`一组名字改为`groups_version`），现状以12.3为准。
 
 #### 编译与测试记录（2026-12-15，远程L20）【实测】
 
@@ -288,7 +289,7 @@ remote_log: /home/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath_refine_dev/resu
 
 |代码版本|告警条数（8个rank合计）|等待合计（ms）|单次等待平均/中位数/最大（ms）|平均轮数|告警时间范围|
 |---|---|---|---|---|---|
-|`kvshrink-origin-main`（基线`b10198b`）|952|879.3|0.924/0.911/1.478|2.0|09:35:38.633–09:35:39.040|
+|`kvshrink-origin-main`（基线，上游PR#73的合入提交`b10198b`）|952|879.3|0.924/0.911/1.478|2.0|09:35:38.633–09:35:39.040|
 |`kvshrink-opt-all`（当时`KVFlow._allocate()`仍带`time.sleep()`）|2,455|2,295.5|0.935/0.936/1.548|2.4|09:48:43.195–09:48:43.675|
 
 - 告警只在等待超过1轮时才打印，所以表里的条数是下限。
@@ -394,7 +395,7 @@ benchmark_script: /home/pese/qiuyu/iaxl_kvstore_hotpot/tests/e2e_opt12_dev/kvshr
 ### 11.3 测试中发现的上游问题（和本次改动无关）【实测】【源代码】
 
 - 现象：容器里`source setvars.sh`，在`IAXL_DSA_GD_ENABLE=1`时失败，报`register_kv_pool_gpu(): incompatible function arguments`，然后`[accel_auto_config] failed`。
-- 原因：`setvars.sh`会调用`tools/accel_auto_config.py`（PR#72新加，启动前自动标定DSA和CUDA拷贝的分界块大小）。标定用到`iaxl/tensor_ops.py`里的`SliceCopier`，`SliceCopier`给`register_kv_pool_gpu`传3个参数；PR#73把`register_kv_pool_gpu`改成只收2个参数，没有同步改`iaxl/tensor_ops.py`。`origin/main`的`b10198b`和`e77d9fa`都有这个问题。
+- 原因：`setvars.sh`会调用`tools/accel_auto_config.py`（PR#72新加，启动前自动标定DSA和CUDA拷贝的分界块大小）。标定用到`iaxl/tensor_ops.py`里的`SliceCopier`，`SliceCopier`给`register_kv_pool_gpu`传3个参数；PR#73把`register_kv_pool_gpu`改成只收2个参数，没有同步改`iaxl/tensor_ops.py`。上游`main`上PR#73的合入提交（`b10198b`）和PR#77的提交（`e77d9fa`）都有这个问题。
 - 旧的端到端运行（基线、旧全量优化、GSM8K）的服务日志里都有同样的报错。旧脚本用`bash examples/kvshrink-vllm-serve.sh`启动，脚本第一行的`-e`不生效，`setvars.sh`中途失败后带着不完整的环境继续跑：两个DSA分界阈值和压缩分段大小都没有设置，C++用默认值。
 - 本次的处理：没有改上游代码。运行脚本预设`IAXL_DSA_H2D_CROSSOVER_KB=0`和`IAXL_DSA_D2H_CROSSOVER_KB=0`，`tools/accel_auto_config.py`对已经设置的变量会跳过标定。0表示全部用DSA拷贝，和旧运行实际生效的值相同。`setvars.sh`因此能完整跑完，QAT压缩分段大小的标定正常执行（旧运行里这一项没有执行）。仓库脚本改用`./examples/kvshrink-vllm-serve.sh`的方式调用，让`-e`生效。
 
@@ -429,4 +430,86 @@ remote_log: /home/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath_refine_dev/resu
 run_script: /home/pese/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath_refine_dev/run_verify_l20.sh
 sync_script: /home/pese/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath_refine_dev/sync_to_l20.sh
 new_test: /home/pese/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath_refine_dev/test_chunk_batch.py
+```
+
+## 12.可删可不删的代码（已按决定处理，结果见12.3）
+
+两笔已提交的改动做完后，有几处代码删掉或留着都不影响功能：「重复转换与拷贝」（commit`b326839`）留下2处，「重复查表」（commit`0f2599e`）留下3处。两笔都是本分支`perf/kvstore-hotpath-refine-dev`上我们自己的commit。本节逐条记下：是什么、现在还有谁在用、删掉要改什么、建议。12.1和12.2的两张表是处理之前的状态，“建议”一列是我当时的看法；最终怎样处理以12.3为准。调用方是在全仓库搜索核对的（2026-12-16，当时本分支最新的commit是`3081ede`，内容是「重复查表」的远程测试记录，只改了本文档）【源代码】。
+
+本节用到的名字：
+- `ChunkBatch`：「重复转换与拷贝」加的C++小对象，装着一个请求各层都相同的label、块哈希、GPU块下标。
+- `StagingAlloc`：同事cocotyty的PR#73加的C++对象，是CPU暂存区`StagingPool`的借用凭条；字段`indices`是每个块在暂存区里的起始格子编号。
+- `Mem`：C++里的DDR内存池索引，社区原有。
+- `LookupCache`：「重复查表」加的C++结构，记着一个请求每个块的分组在内存里的地址，加一个版本号。
+- 完整标签：`label:块哈希:层名`拼成的一个字符串，例如`kv:块哈希:17`。
+
+### 12.1「重复转换与拷贝」留下的2处
+
+|代码|来源|现在谁在用|删掉要改什么|建议|
+|---|---|---|---|---|
+|`prepare_put_batch()`的`label`参数。`prepare_put_batch()`是给connector创建`ChunkBatch`用的接口，`KVStoreLocal`（`iaxl/kvstore/kvstore.py`）和`KVStoreRemote`（`iaxl/remote_pool/kvstore_remote.py`）各有一个|「重复转换与拷贝」的commit`b326839`新加|没有调用方传`label`。只有`KVShrinkConnector.save_kv_layer()`调用`prepare_put_batch()`，给注意力层用，走默认label`kv`。mamba层的保存（`KVShrinkConnector.wait_for_save()`）直接调`put(label="mamba")`，不经过`prepare_put_batch()`|去掉参数，`KVStoreLocal.prepare_put_batch()`里直接用默认label；约-2行。后果：`put()`能传`label`而`prepare_put_batch()`不能，两个接口不对称|倾向删。没有人用的参数是我多加的；以后mamba层要共用`ChunkBatch`时再加回来|
+|`StagingAlloc.indices`的Python属性（`iaxl/csrc/torch_ext/torch_ext.cpp`里1行绑定）|PR#73|没有Python代码读。基线里`KVFlow.get()`和`KVFlow.put()`各读一次；「重复转换与拷贝」的commit`b326839`改成把`StagingAlloc`对象直接交给C++，不再读|删1行绑定|留。PR#73的代码，和优化无关；调试时可以用来看暂存区格子编号|
+
+核对后不能删的3处（看起来像多余，其实有调用方）：
+- `Context.xfer_chunks_batch`的旧调用方式（传两个整数列表）。`KVFlow`已经不用，但`iaxl/tensor_ops.py`的`SliceCopier.copy()`（社区原有）还在调用。
+- `KVFlow.put()`在没收到`ChunkBatch`时自己创建一个。不传`ChunkBatch`的调用方有3个：mamba层的保存（`KVShrinkConnector.wait_for_save()`）、仓库自带基准（`benchmark/kvstore/kvstore_benchmark.py`）、远端daemon（`iaxl/remote_pool/rpc.py`）。
+- `KVStoreRemote.prepare_put_batch()`返回None、`KVStoreRemote.put()`忽略`chunk_batch`参数。`KVShrinkConnector`不区分本地和远端两种`KVStore`，两种`KVStore`必须有同名接口。
+
+### 12.2「重复查表」留下的3处
+
+|代码|来源|现在谁在用|删掉要改什么|建议|
+|---|---|---|---|---|
+|旧的写入口，共4段代码，要留一起留、要删一起删（`keys`就是完整标签列表）：`iaxl/csrc/include/kv_pool.h`里`Mem::put(keys, …)`的声明；`iaxl/csrc/kv_pool/mem.cpp`末尾`Mem::put(keys, …)`的对外转发函数；`mem.cpp`里`Mem::Impl::put(keys, …)`（检查参数、加锁）；`mem.cpp`里`put_unlocked(keys, …)`（循环2,000个块逐个写，全仓库只被`Mem::Impl::put(keys, …)`调用）|社区初始提交`8019129`|产品代码的写路径已经不调用（「重复查表」的commit`0f2599e`改用新的写入口`Mem::put(label, 层名, 块哈希列表, 数据)`）。还剩两处：Python接口`Mem.put`（`torch_ext.cpp`，社区初始提交，仓库里没有Python代码调用）；社区原有C++单测`iaxl/csrc/test/kv_pool_test.cpp`3处|删约30行【估算】；同时要删掉或改写Python接口`Mem.put`，并改写社区单测的3处调用。`put_one_unlocked(完整标签, …)`（写一个块的函数）不能跟着删：从磁盘读回数据的函数`load_misses_unlocked`还在调用|留。删旧入口等于删社区的对外接口，和优化无关，会让PR更难review；要删就在PR合入后单独提一笔。读路径有先例：社区PR#53加了按“label、层名、块哈希列表”读的入口，按完整标签读的旧入口`Mem::get(完整标签列表)`也留着|
+|`kv_pool::make_chunk_labels()`（`kv_pool.h`，9行）：把2,000个块哈希拼成2,000个完整标签|社区初始提交`8019129`|没有调用方。「重复查表」的commit`0f2599e`之前，唯一的调用方是后台压缩任务（`iaxl/csrc/torch_ext/zip.cpp`）|删9行|倾向删。是「重复查表」的commit`0f2599e`造成的死代码。拼单个完整标签的`make_chunk_label()`还有2处调用，不动|
+|`lookup_cache`参数的默认值`nullptr`，以及“没传就用函数里的临时`LookupCache`”的分支。读入口`Mem::get(label, 层名, 块哈希列表)`和新的写入口各一处|「重复查表」的commit`0f2599e`新加|产品代码的两处调用（`zip.cpp`的后台解压任务、后台压缩任务）都传了`LookupCache`。不传的只有C++单测里“带`LookupCache`和不带`LookupCache`结果相同”的对比|改成必须传，约-4行；单测的对比要改写|留。读入口不传时行为和改动前相同，PR#53定下的调用写法不用改|
+
+### 12.3 处理结果（2026-12-16，代码已改，未提交；已在远程L20编译并通过测试）
+
+用户决定：除了`StagingAlloc.indices`的Python属性和`lookup_cache`参数的默认值`nullptr`两处保留，其余都清理；`Mem`只留一个`put`，在社区原有的`put`和`put_unlocked`上直接改，代码写法和社区一致。
+
+|代码|处理|
+|---|---|
+|`Mem::Impl::put`（`iaxl/csrc/kv_pool/mem.cpp`）|只剩一个。在社区原有的`put`上原地改参数：收`label`、层名、块哈希列表、数据、`LookupCache`。函数体仍是社区的写法：检查参数、加锁、调`put_unlocked`|
+|`put_unlocked`（`mem.cpp`）|只剩一个。在社区原有的`put_unlocked`上原地改：2,000次循环里加“有分组地址就直接写，没有就查外层大表”的分支|
+|收完整标签列表的旧`put`：`kv_pool.h`里的声明、`mem.cpp`末尾的对外转发函数、`Mem::Impl::put(keys, …)`、`put_unlocked(keys, …)`|不再单独存在，已合并进上面两行|
+|`put_one_unlocked(完整标签, …)`（写一个块）|保留。从磁盘读回数据的函数`load_misses_unlocked`还在调用|
+|`kv_pool::make_chunk_labels()`（`kv_pool.h`）|已删|
+|`prepare_put_batch()`的`label`参数（`KVStoreLocal`和`KVStoreRemote`各一处）|已删|
+|社区原有C++单测`iaxl/csrc/test/kv_pool_test.cpp`里3处`mem.put(完整标签列表, …)`|改成新的调用写法，检查项不变|
+|Python接口`Mem.put`（`iaxl/csrc/torch_ext/torch_ext.cpp`，社区原有，仓库里没有Python代码调用）|保留，参数跟着C++的`put`改（用户决定）|
+|`StagingAlloc.indices`的Python属性|保留（用户决定）|
+|`lookup_cache`参数的默认值`nullptr`和“没传就用临时`LookupCache`”的分支|保留（用户决定）|
+
+改名（用户确认，只改名、逻辑不变，只动`mem.cpp`和`kv_pool.h`）：
+
+|原来的名字|现在的名字|含义|
+|---|---|---|
+|函数`next_epoch()`|`new_groups_version()`|发一个全进程没用过的新版本号|
+|`Mem`的成员`epoch_`|`groups_version_`|`Mem`里分组的当前版本号；删除分组时换新|
+|`LookupCache`的字段`epoch`|`groups_version`|这批分组地址是在`Mem`分组的哪个版本下记的；0表示还没填|
+|`put_one_unlocked`里的局部变量`target`|`group_ptr`|要写入的分组的地址|
+
+没有采用的名字：`next_…`（读起来像加一）、`epoch`和`generation`（行话）、`deletion_id`（正常在用的数据结构里放一个“删除编号”，读的人会误解）。
+
+Python接口`Mem.put`：用户决定保留，参数跟着C++的`put`改成`label`、层名、块哈希列表、数据列表。
+
+改动量【git统计】：清理加改名共6个文件，`+61/-97`行。整个分支相对上游`main`：产品代码9个文件`+259/-120`行，C++单测`+74/-7`行。
+
+编译与测试（2026-12-16，远程L20，环境和步骤同第11节）【实测】：被测代码是未提交的工作区，远程和本地`git diff`的md5都是`35217ba9b251155270ce4093dd58396c`。
+
+|测试|结果|
+|---|---|
+|编译（README的命令）|通过，38秒，`build.log`里0行编译错误|
+|C++单测`iaxl/csrc/test/kv_pool_test.cpp`|36项检查全部通过，包含改写过调用写法的3组社区用例|
+|仓库自带Python单测`tests/iaxl_unittest.py`|2个用例通过|
+|`tests/hotpath_refine_dev/test_chunk_batch.py`，QAT+IAA压缩、Intel DSA拷贝|5个用例通过|
+|`tests/hotpath_refine_dev/test_chunk_batch.py`，关闭压缩、CUDA拷贝|5个用例通过|
+|仓库自带基准`kvstore_benchmark.sh --ranks 2 --data-source mock`|2个rank的数据回读校验都通过；PUT 17.880GiB/s、GET 13.782GiB/s（单次运行，不是性能结论）|
+|端到端：`Qwen3-32B`，两个相同的长输入请求|输入7,081 tokens；第一个请求命中0 tokens（3456.95ms），第二个请求命中7,072 tokens（566.56ms）；两次都回答`NEON-DRAGON-7421`，无乱码|
+
+- 端到端服务日志里`ERROR`、`IAXL check failed`、`Traceback`、`cache miss on unzip`、`StagingPool exhausted`各0行。测试结束后vLLM已停，GPU 0和GPU 1显存0MiB。
+- 没有覆盖：Python接口`Mem.put`（没有任何测试调用，只验证到编译通过）；端到端运行中发生淘汰；含mamba层的混合模型；CPU推理的原地模式；`KVStoreRemote`；改动前后的性能对比。
+
+```text
+remote_results: /home/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath_refine_dev/results/verify_l20_20261216_105149
 ```

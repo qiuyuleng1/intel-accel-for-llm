@@ -190,17 +190,6 @@ inline std::string make_chunk_label(const std::string &label, const std::string 
     return make_full_label(make_group_key(label, chunk_id), tensor_key);
 }
 
-inline std::vector<std::string> make_chunk_labels(const std::string &label,
-                                                  const std::string &tensor_key,
-                                                  const std::vector<std::string> &chunk_ids) {
-    std::vector<std::string> result;
-    result.reserve(chunk_ids.size());
-    for (const auto &chunk_id : chunk_ids) {
-        result.push_back(make_chunk_label(label, tensor_key, chunk_id));
-    }
-    return result;
-}
-
 inline std::string get_path_from_label(const std::string &full_label) {
     const auto [group_key, tensor_key] = parse_full_label(full_label);
     const auto [label, chunk_id] = parse_group_key(group_key);
@@ -308,10 +297,10 @@ class StagingPool {
 
 struct EntryGroup;
 
-// Group addresses of one chunk list, reused by Mem::get/put across tensor keys; epoch 0 = unset.
+// Group addresses of one chunk list, reused across tensor keys; groups_version 0 = unset.
 struct LookupCache {
     std::vector<EntryGroup *> groups;
-    uint64_t epoch = 0;
+    uint64_t groups_version = 0;
 };
 
 class Mem {
@@ -322,10 +311,6 @@ class Mem {
     Mem(const Mem &) = delete;
     Mem &operator=(const Mem &) = delete;
 
-    void put(const std::vector<std::string> &keys, std::vector<char *> &&data_ptrs,
-             const std::vector<size_t> &sizes, const std::vector<size_t> &unzip_sizes = {});
-
-    // Stores label:chunk_id:tensor_key for every chunk_id without building full labels.
     void put(const std::string &label, const std::string &tensor_key,
              const std::vector<std::string> &chunk_ids, std::vector<char *> &&data_ptrs,
              const std::vector<size_t> &sizes, const std::vector<size_t> &unzip_sizes = {},
