@@ -4,7 +4,7 @@
 
 - 旧PR分支`perf/kvstore-hotpath-opt`（仓库`/home/pese/qiuyu/iaxl_kvstore_hotpot`）实测有性能收益，但改动量是`+1,442/-478`行、11个文件，无法review。
 - 本文档记录三件事：旧PR分支每条优化是怎样改的、体量膨胀在哪里、精简重做打算怎样改。
-- 状态（2026-12-15）：「重复转换与拷贝」已改代码并提交到本地开发分支（commit`b326839`），已在远程L20编译并通过测试，记录见第11节。「重复查表」已按5.2改了代码，未提交，没有编译，没有运行任何测试；实际改动见5.2末尾的“实施记录”。其余2条只有计划，所有“估算”都没有写代码验证。
+- 状态（2026-12-15）：「重复转换与拷贝」已改代码并提交到本地开发分支（commit`b326839`），已在远程L20编译并通过测试，记录见第11节。「重复查表」已按5.2改了代码并提交到本地开发分支（commit`0f2599e`），已在远程L20编译并通过测试，记录见5.2末尾的“编译与测试记录”。两条都没有做改动前后的性能对比。其余2条只有计划，所有“估算”都没有写代码验证。
 - cuda put sync那一条仍在测试，本文档没有看。
 
 本文档里4条优化统一用下面的名字，不用编号指代：
@@ -213,9 +213,9 @@
 - 写路径同理：第0层“找到或新建分组”并记下指针，后面各层直接写。
 - 分组内层换数组：不做（2026-12-15用户决定：分组里的小表不到100项，没必要）。128,000次在分组小表里按层名查找保留；实测`Mem::get()`时把这部分剩余耗时一并报出。
 
-#### 实施记录（2026-12-15，分支`perf/kvstore-hotpath-refine-dev`，未提交）
+#### 实施记录（2026-12-15，分支`perf/kvstore-hotpath-refine-dev`，已提交到本地commit`0f2599e`，未推送）
 
-状态：代码已改；没有编译，没有运行任何测试。
+状态：代码已改，已在远程L20编译并通过测试，见本节末尾的“编译与测试记录”。没有做改动前后的性能对比。
 
 `Mem::get()`读一层时对每个块做三个动作：「找分组」（检查块哈希、拼`label:块哈希`、查外层大表）、「找层数据」（在分组小表里按层名查）、「更新LRU」（把分组挪到LRU队尾，命中计数加一）。本次只让第1–63层跳过「找分组」，「找层数据」和「更新LRU」不变。
 
@@ -237,6 +237,29 @@
 和计划的出入：
 - 产品代码估算`+145/-40`行，实际`+152/-33`行。
 - `kv_pool::make_chunk_labels()`（社区原有，拼完整标签）改完后没有调用方，没有删。
+
+#### 编译与测试记录（2026-12-15，远程L20）【实测】
+
+环境和步骤同第11节：远程`qiuyu@10.239.23.130`，容器`iaxl-refine-qiuyu`，GPU 0和GPU 1，`TP=2`，`QAT device` 0和1，脚本`tests/hotpath_refine_dev/run_verify_l20.sh`。被测代码和commit`0f2599e`一致：两边`git diff`的md5都是`f3fb0e1d02c8e954856bd9daa4be6117`。
+
+|测试|结果|
+|---|---|
+|编译（README的命令`pip install -e . --verbose --no-build-isolation`）|通过，39秒，`build.log`里0行编译错误|
+|C++单测`iaxl/csrc/test/kv_pool_test.cpp`|36项检查全部通过，包含新增的9项|
+|仓库自带Python单测`tests/iaxl_unittest.py`|2个用例通过|
+|`tests/hotpath_refine_dev/test_chunk_batch.py`，QAT+IAA压缩、Intel DSA拷贝|5个用例通过|
+|`tests/hotpath_refine_dev/test_chunk_batch.py`，关闭压缩、CUDA拷贝|5个用例通过|
+|仓库自带基准`kvstore_benchmark.sh --ranks 2 --data-source mock`|2个rank的数据回读校验都通过；PUT 19.269GiB/s、GET 15.002GiB/s（单次运行，没有基线，不是性能结论）|
+|端到端：`Qwen3-32B`，两个相同的长输入请求|输入7,081 tokens；第一个请求命中0 tokens（3456.41ms），第二个请求命中7,072 tokens（567.93ms）；两次都回答`NEON-DRAGON-7421`，无乱码|
+
+- 端到端服务日志`e2e_serve.log`里`ERROR`、`IAXL check failed`、`Traceback`、`cache miss on unzip`、`StagingPool exhausted`各0行。
+- 测试结束后vLLM已停，GPU 0和GPU 1显存0MiB。
+- 没有覆盖：端到端运行中发生淘汰（删除分组后重新「找分组」只有C++单测覆盖）；含mamba层的混合模型；CPU推理的原地模式；`KVStoreRemote`；改动前后的性能对比。
+
+```text
+remote_results: /home/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath_refine_dev/results/verify_l20_20261215_184734
+remote_log: /home/qiuyu/iaxl_kvstore_hotpot_refine/tests/hotpath_refine_dev/results/verify_l20_20261215_184734/verify.log
+```
 
 ### 5.3「`has_and_touch`」
 
