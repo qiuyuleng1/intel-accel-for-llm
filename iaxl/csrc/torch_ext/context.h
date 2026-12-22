@@ -47,8 +47,9 @@ class Context {
 
         const kv_pool::KVPool &p = *ctx.pool_;
         if (p.device == PoolDevice::Remote) {
-#ifdef CPU_SUPPORT
-            TORCH_CHECK(false, "RDMA (remote_pool) needs NIXL, which DEVICE=cpu builds do not link");
+#ifndef RDMA_SUPPORT
+            TORCH_CHECK(false,
+                        "RDMA (remote_pool) needs NIXL (build with -DENABLE_RDMA=ON and DEVICE!=cpu)");
 #else
             ctx.ops_ = &kv_xfer::rdma_ops();
             ctx.xctx_ = kv_xfer::rdma_context_create(p, *ctx.cpu_pool_);

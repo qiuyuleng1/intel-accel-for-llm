@@ -90,10 +90,13 @@ TESTS        += zip_compat_test
 TEST_TARGETS += test-zip-compat
 TESTS        += zip_throughput_test
 TEST_TARGETS += test-zip-throughput
+TESTS        += qat_zip_ctx_test
+TEST_TARGETS += test-qat-zip-ctx
+TESTS        += qat_ctx_bench
 TESTS        += dsa_memcpy_test
 TEST_TARGETS += test-dsa-memcpy
 
-.PHONY: all test clean qat-userspace qpl-userspace $(TEST_TARGETS)
+.PHONY: all test clean qat-userspace qpl-userspace bench-qat-ctx $(TEST_TARGETS)
 
 all: $(LIBS) $(TESTS)
 
@@ -196,6 +199,20 @@ zip_throughput_test: test/zip_throughput_test.c $(LIBDIR)/libqat_zip.so $(LIBDIR
 
 test-zip-throughput: zip_throughput_test
 	(cd test && numactl --cpunodebind=0 --membind=0 ../zip_throughput_test $(ARGS))
+
+
+qat_zip_ctx_test: test/qat_zip_ctx_test.c $(LIBDIR)/libqat_zip.so $(wildcard $(INCDIR)/*.h)
+	$(CC) $(CFLAGS) $(qat_zip_CFLAGS) -o $@ $< -L$(LIBDIR) -lqat_zip $(qat_zip_LDLIBS) $(RPATH) $(LDFLAGS)
+
+test-qat-zip-ctx: qat_zip_ctx_test
+	./qat_zip_ctx_test $(ARGS)
+
+
+qat_ctx_bench: test/qat_ctx_bench.cpp kv_zip/kv_zip_ctx.cpp $(LIBDIR)/libqat_zip.so $(wildcard $(INCDIR)/*.h) kv_zip/data_shuffle.h
+	$(CXX) -O3 -std=c++20 -Wall -I$(INCDIR) -Ikv_zip -o $@ test/qat_ctx_bench.cpp kv_zip/kv_zip_ctx.cpp -L$(LIBDIR) -lqat_zip -lz $(RPATH) $(LDFLAGS)
+
+bench-qat-ctx: qat_ctx_bench
+	./qat_ctx_bench $(ARGS)
 
 
 # Needs only the DSA WQs (no CUDA/gdrapi), so it is built regardless of DEVICE.

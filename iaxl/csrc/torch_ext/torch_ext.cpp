@@ -6,13 +6,28 @@
 #include <pybind11/stl.h>
 
 #include "context.h"
+#include "iaxl_ext_api.h"
 #include "kv_pool.h"
 #include "kv_xfer_rdma.h"
 #include "kv_zip.h"
+#include "kv_zip_ctx.h"
 
 using namespace profiler;
 
 namespace py = pybind11;
+
+static const IaxlExtApi kIaxlExtApi = {
+    IAXL_EXT_API_VERSION,
+    sizeof(IaxlExtApi),
+    iaxl_qat_device_count,
+    iaxl_qat_device_info,
+    iaxl_zip_ctx_create,
+    iaxl_zip_ctx_destroy,
+    iaxl_zip_ctx_info,
+    iaxl_zip_ctx_compress_batch,
+    iaxl_zip_ctx_decompress_batch,
+    iaxl_zip_free,
+};
 
 PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
 #if defined(CUDA_SUPPORT) && defined(DSA_SUPPORT)
@@ -634,7 +649,10 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         "Stable-sort the waiting OMP-Main tasks of level `priority` by sort_key",
         py::arg("priority"), py::call_guard<py::gil_scoped_release>());
 
-#ifndef CPU_SUPPORT // RDMA (remote_pool) runs on NIXL, which DEVICE=cpu builds do not link
+    m.attr("_ext_api") =
+        py::capsule(const_cast<IaxlExtApi *>(&kIaxlExtApi), IAXL_EXT_API_CAPSULE_NAME);
+
+#ifdef RDMA_SUPPORT
     m.def("rdma_init", &kv_xfer::rdma_init, py::arg("name"), py::arg("listen_port"),
           py::call_guard<py::gil_scoped_release>());
     m.def("rdma_wait_peer", &kv_xfer::rdma_wait_peer, py::arg("peer"), py::arg("timeout_s") = 60.0,

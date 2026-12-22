@@ -116,6 +116,12 @@ def get_package_data():
             package_data[package] = found_patterns
             print(f"[INFO] Including {found_patterns} for package: {package}")
 
+    ext_api_header = os.path.join(ROOT_DIR, "iaxl", "csrc", "include", "iaxl_ext_api.h")
+    if os.path.isfile(ext_api_header):
+        iaxl_patterns = package_data.get("iaxl", [])
+        iaxl_patterns.append(os.path.join("csrc", "include", "iaxl_ext_api.h"))
+        package_data["iaxl"] = iaxl_patterns
+
     print(f"[INFO] Package data: {package_data}")
     return package_data
 

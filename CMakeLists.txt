@@ -20,6 +20,7 @@ endif()
 option(BUILD_CPU_BIND_SUPPORT "Enable CPU binding support" OFF)
 option(BUILD_AVX512_SUPPORT "Enable AVX512 support" OFF)
 option(ENABLE_TORCH_PROFILER "Enable Torch profiler integration" ON)
+option(ENABLE_RDMA "Enable RDMA (remote_pool) via NIXL" ON)
 if(DEVICE STREQUAL "cuda")
     option(ENABLE_NVTX "Enable NVTX profiling integration" ON)
 else()
@@ -169,8 +170,9 @@ target_link_directories(torch_ext PRIVATE "${PYTORCH_PATH}/lib" "${IAXL_LIB_DIR}
 find_package(ZLIB REQUIRED)
 target_link_libraries(torch_ext PRIVATE torch torch_python ${QAT_LINK_LIBS} qpl ZLIB::ZLIB dl)
 
-# RDMA (remote_pool) runs on NIXL, which DEVICE=cpu builds skip.
-if(NOT DEVICE STREQUAL "cpu")
+# RDMA (remote_pool) runs on NIXL, which DEVICE=cpu or ENABLE_RDMA=OFF builds skip.
+if(ENABLE_RDMA AND NOT DEVICE STREQUAL "cpu")
+    target_compile_definitions(torch_ext PRIVATE RDMA_SUPPORT=1)
     target_sources(torch_ext PRIVATE "${IAXL_CSRC_DIR}/kv_xfer/rdma.cpp")
     find_path(NIXL_INCLUDE_DIR nixl.h HINTS $ENV{NIXL_INCLUDE_DIR} PATHS /usr/local/include NO_DEFAULT_PATH)
     find_library(NIXL_LIBRARY nixl HINTS $ENV{NIXL_LIB_DIR} PATHS /usr/local/lib/x86_64-linux-gnu NO_DEFAULT_PATH)
