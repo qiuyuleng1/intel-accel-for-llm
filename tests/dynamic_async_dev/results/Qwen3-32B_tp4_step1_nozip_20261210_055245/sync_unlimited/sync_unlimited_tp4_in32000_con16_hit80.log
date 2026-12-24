@@ -1,0 +1,38 @@
+INFO 12-10 06:17:42 [vllm_patch.py:113] Mamba align patch registered: MambaModelConfig.verify_and_update_config, VllmConfig.validate_mamba_block_size
+Namespace(subparser='bench', bench_type='serve', dispatch_function=<function BenchmarkServingSubcommand.cmd at 0x7dbe721a4e00>, trust_remote_code=True, seed=20096, num_prompts=48, dataset_name='random', no_stream=False, dataset_path=None, no_oversample=False, skip_chat_template=False, enable_multimodal_chat=False, disable_shuffle=False, custom_output_len=256, custom_ensure_client_side_data=False, spec_bench_output_len=256, spec_bench_category=None, sonnet_input_len=550, sonnet_output_len=150, sonnet_prefix_len=200, sharegpt_output_len=None, timed_trace_chunk_hash_size=16, timed_trace_sec_multiplier=1, timed_trace_label_timestamp='timestamp', timed_trace_label_input_length='input_length', timed_trace_label_output_length='output_length', timed_trace_label_hash_ids='hash_ids', blazedit_min_distance=0.0, blazedit_max_distance=1.0, asr_max_audio_len_sec=inf, asr_min_audio_len_sec=0.0, random_input_len=6400, random_output_len=128, random_range_ratio='0.0', random_prefix_len=25600, random_batch_size=1, no_reranker=False, random_mm_base_items_per_request=1, random_mm_num_mm_items_range_ratio=0.0, random_mm_limit_mm_per_prompt={'image': 255, 'video': 1}, random_mm_bucket_config={(256, 256, 1): 0.5, (720, 1280, 1): 0.5, (720, 1280, 16): 0.0}, hf_subset=None, hf_split=None, hf_name=None, hf_output_len=None, bfcl_categories=None, prefix_repetition_prefix_len=256, prefix_repetition_suffix_len=256, prefix_repetition_num_prefixes=10, prefix_repetition_output_len=128, speed_bench_dataset_subset='qualitative', speed_bench_output_len=4096, speed_bench_category=None, label=None, backend='vllm', base_url=None, host='127.0.0.1', port=8180, endpoint='/v1/completions', header=None, max_concurrency=16, model='/media/model-space/Qwen3-32B', input_len=None, output_len=None, tokenizer='/media/model-space/Qwen3-32B', tokenizer_mode='auto', use_beam_search=False, logprobs=None, request_rate=inf, burstiness=1.0, probe_request_rate=0.0, disable_tqdm=False, num_warmups=3, profile=False, save_result=True, save_detailed=False, append_result=False, metadata=None, result_dir='tests/dynamic_async_dev/results/Qwen3-32B_tp4_step1_nozip_20261210_055245/sync_unlimited', result_filename='sync_unlimited_tp4_in32000_con16_hit80.json', ignore_eos=True, self_timed=None, percentile_metrics='ttft,tpot', metric_percentiles='50,95', goodput=None, request_id_prefix='bench-670653c8-', top_p=None, top_k=None, min_p=None, temperature=None, frequency_penalty=None, presence_penalty=None, repetition_penalty=None, served_model_name=None, lora_modules=None, lora_assignment='random', ramp_up_strategy=None, ramp_up_start_rps=None, ramp_up_end_rps=None, ready_check_timeout_sec=0, chat_template_kwargs=None, extra_body=None, skip_tokenizer_init=False, insecure=False, plot_timeline=False, timeline_itl_thresholds='25,50', plot_dataset_stats=False)
+INFO 12-10 06:17:45 [utils.py:90] Sampling input_len from [6400, 6400] and output_len from [128, 128]
+WARNING: vllm bench serve no longer sets temperature==0 (greedy) in requests by default. The default will be determined on the server side and can be model/API specific. For the old behavior, include --temperature=0.
+Starting initial single prompt test run...
+Skipping endpoint ready check.
+Warming up with 3 requests...
+  0%|          | 0/3 [00:00<?, ?it/s] 33%|███▎      | 1/3 [00:14<00:28, 14.26s/it]100%|██████████| 3/3 [00:14<00:00,  4.77s/it]
+Warmup run completed.
+Starting main benchmark run...
+Traffic request rate: inf
+Burstiness factor: 1.0 (Poisson process)
+Maximum request concurrency: 16
+  0%|          | 0/48 [00:00<?, ?it/s]  2%|▏         | 1/48 [00:32<25:34, 32.65s/it]  8%|▊         | 4/48 [00:32<04:33,  6.21s/it] 15%|█▍        | 7/48 [00:34<02:11,  3.21s/it] 19%|█▉        | 9/48 [00:39<01:53,  2.90s/it] 21%|██        | 10/48 [00:41<01:45,  2.79s/it] 23%|██▎       | 11/48 [00:43<01:39,  2.69s/it] 27%|██▋       | 13/48 [00:46<01:13,  2.09s/it] 29%|██▉       | 14/48 [00:48<01:12,  2.14s/it] 31%|███▏      | 15/48 [00:50<01:11,  2.17s/it] 35%|███▌      | 17/48 [01:07<02:21,  4.57s/it] 40%|███▉      | 19/48 [01:07<01:25,  2.93s/it] 42%|████▏     | 20/48 [01:09<01:15,  2.71s/it] 48%|████▊     | 23/48 [01:11<00:44,  1.80s/it] 50%|█████     | 24/48 [01:12<00:41,  1.72s/it] 52%|█████▏    | 25/48 [01:14<00:42,  1.84s/it] 54%|█████▍    | 26/48 [01:17<00:42,  1.94s/it] 58%|█████▊    | 28/48 [01:19<00:32,  1.63s/it] 60%|██████    | 29/48 [01:21<00:33,  1.78s/it] 62%|██████▎   | 30/48 [01:24<00:34,  1.90s/it] 67%|██████▋   | 32/48 [01:26<00:25,  1.59s/it] 69%|██████▉   | 33/48 [01:41<01:09,  4.61s/it] 73%|███████▎  | 35/48 [01:41<00:36,  2.83s/it] 79%|███████▉  | 38/48 [01:41<00:15,  1.56s/it] 88%|████████▊ | 42/48 [01:41<00:05,  1.18it/s] 98%|█████████▊| 47/48 [01:41<00:00,  2.12it/s]100%|██████████| 48/48 [01:41<00:00,  2.12s/it]
+tip: install termplotlib and gnuplot to plot the metrics
+============ Serving Benchmark Result ============
+Successful requests:                     48        
+Failed requests:                         0         
+Maximum request concurrency:             16        
+Benchmark duration (s):                  101.99    
+Total input tokens:                      1536000   
+Total generated tokens:                  6144      
+Request throughput (req/s):              0.47      
+Output token throughput (tok/s):         60.24     
+Peak output token throughput (tok/s):    352.00    
+Peak concurrent requests:                20.00     
+Total token throughput (tok/s):          15120.83  
+---------------Time to First Token----------------
+Mean TTFT (ms):                          10932.38  
+Median TTFT (ms):                        10118.71  
+P50 TTFT (ms):                           10118.71  
+P95 TTFT (ms):                           24113.69  
+-----Time per Output Token (excl. 1st token)------
+Mean TPOT (ms):                          181.09    
+Median TPOT (ms):                        190.73    
+P50 TPOT (ms):                           190.73    
+P95 TPOT (ms):                           240.49    
+==================================================

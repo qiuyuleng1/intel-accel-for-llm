@@ -1,0 +1,117 @@
+{
+  "warmup_prompt_tokens": 26260,
+  "burst_size": 10,
+  "burst_sync_count": 3,
+  "burst_async_count": 7,
+  "burst_hits": [
+    {
+      "req_id": "cmpl-b48d12985b75a84d-0-9f298b46",
+      "tokens": 26208,
+      "is_async": false
+    },
+    {
+      "req_id": "cmpl-850a84bbadb5e611-0-9e4f5909",
+      "tokens": 26224,
+      "is_async": false
+    },
+    {
+      "req_id": "cmpl-8bf7925daddbdb6d-0-8da1f2a6",
+      "tokens": 26224,
+      "is_async": false
+    },
+    {
+      "req_id": "cmpl-a2f9c97ab0757f49-0-86f9413a",
+      "tokens": 26224,
+      "is_async": true
+    },
+    {
+      "req_id": "cmpl-a7d9cb1d84d91c24-0-8f675941",
+      "tokens": 26224,
+      "is_async": true
+    },
+    {
+      "req_id": "cmpl-b8fb553bd4da3491-0-984e5e42",
+      "tokens": 26224,
+      "is_async": true
+    },
+    {
+      "req_id": "cmpl-b6ef39153da871ca-0-a2534d7f",
+      "tokens": 26224,
+      "is_async": true
+    },
+    {
+      "req_id": "cmpl-87862f2c7c8695c1-0-8dca9e73",
+      "tokens": 26224,
+      "is_async": true
+    },
+    {
+      "req_id": "cmpl-ae915ee1b91107bf-0-991d7a33",
+      "tokens": 26224,
+      "is_async": true
+    },
+    {
+      "req_id": "cmpl-b129ae90232da702-0-88dc6376",
+      "tokens": 26224,
+      "is_async": true
+    }
+  ],
+  "gate_async_count": 3,
+  "gate_hits": [
+    {
+      "req_id": "cmpl-84c4e7e7aecaff1a-0-b92b75e8",
+      "tokens": 20688,
+      "is_async": false
+    },
+    {
+      "req_id": "cmpl-b5f63d72592c4850-0-adc349de",
+      "tokens": 20704,
+      "is_async": false
+    },
+    {
+      "req_id": "cmpl-b43d77bf2233d9fa-0-91e1d848",
+      "tokens": 20704,
+      "is_async": true
+    },
+    {
+      "req_id": "cmpl-9a1c00678619ee04-0-98147ba4",
+      "tokens": 20704,
+      "is_async": true
+    },
+    {
+      "req_id": "cmpl-97e13a7aeb589ff5-0-aa9236bb",
+      "tokens": 20704,
+      "is_async": true
+    }
+  ],
+  "abort_survivor_count": 4,
+  "followup_text": " The telemetry gateway runs on port 9443, the primary storage cluster is codenamed Nebula-7, and the failover region is Zurich-West.\nQuestion: What is the purpose of the checksums reported by the shards",
+  "log_issues": {
+    "found_budget_warning": true,
+    "fatal_lines": [],
+    "error_lines": [
+      "ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.",
+      "ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.",
+      "ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.",
+      "ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.",
+      "ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.",
+      "ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.",
+      "ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.",
+      "ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.",
+      "ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.",
+      "ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.",
+      "ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.",
+      "ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.",
+      "ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.",
+      "ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.",
+      "ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.",
+      "ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.",
+      "ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.",
+      "ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.",
+      "ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.",
+      "ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored."
+    ],
+    "scratch_wait_count": 0,
+    "scratch_wait_sample": []
+  },
+  "errors": []
+}

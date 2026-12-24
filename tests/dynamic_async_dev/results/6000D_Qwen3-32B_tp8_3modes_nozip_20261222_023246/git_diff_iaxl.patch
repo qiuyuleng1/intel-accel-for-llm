@@ -1,0 +1,1195 @@
+diff --git a/iaxl/csrc/torch_ext/context.h b/iaxl/csrc/torch_ext/context.h
+index 56460a7..96ea4bd 100644
+--- a/iaxl/csrc/torch_ext/context.h
++++ b/iaxl/csrc/torch_ext/context.h
+@@ -69,8 +69,9 @@ class Context {
+ 
+     // pool_[chunk_indices[i]] <-> cpu_pool_[cpu_block_indices[i]] (async).
+     void xfer_chunks_batch(const std::vector<int64_t> &chunk_indices,
+-                           const std::vector<int64_t> &cpu_block_indices);
+-    void xfer_finish();
++                           const std::vector<int64_t> &cpu_block_indices,
++                           int priority = TaskQueue::PRIORITY_HIGH);
++    void xfer_finish(int priority = TaskQueue::PRIORITY_HIGH);
+     void xfer_wait();
+     bool xfer_is_complete();
+ 
+@@ -88,7 +89,7 @@ class Context {
+                         const std::vector<int64_t> &chunk_indices,
+                         const std::vector<int64_t> &cpu_block_indices,
+                         int priority = TaskQueue::PRIORITY_HIGH, uint64_t bundle_id = 0,
+-                        int64_t sort_key = -1);
++                        int64_t sort_key = -1, int xfer_priority = TaskQueue::PRIORITY_HIGH);
+ 
+     void zip_wait();
+     bool zip_is_complete();
+diff --git a/iaxl/csrc/torch_ext/torch_ext.cpp b/iaxl/csrc/torch_ext/torch_ext.cpp
+index 06ed356..2d9470f 100644
+--- a/iaxl/csrc/torch_ext/torch_ext.cpp
++++ b/iaxl/csrc/torch_ext/torch_ext.cpp
+@@ -111,8 +111,10 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
+         .def("xfer_chunks_batch", &Context::xfer_chunks_batch,
+              "Transfer pool[chunk_indices[i]] <-> cpu_pool[cpu_block_indices[i]] (async)",
+              py::arg("chunk_indices"), py::arg("cpu_block_indices"),
++             py::arg("priority") = static_cast<int>(TaskQueue::PRIORITY_HIGH),
+              py::call_guard<py::gil_scoped_release>())
+         .def("xfer_finish", &Context::xfer_finish, "Record GPU event after all transfers (async)",
++             py::arg("priority") = static_cast<int>(TaskQueue::PRIORITY_HIGH),
+              py::call_guard<py::gil_scoped_release>())
+         .def("xfer_wait", &Context::xfer_wait, "Wait for raw transfers to complete",
+              py::call_guard<py::gil_scoped_release>())
+@@ -135,6 +137,7 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
+              py::arg("chunk_indices"), py::arg("cpu_block_indices"),
+              py::arg("priority") = static_cast<int>(TaskQueue::PRIORITY_HIGH),
+              py::arg("bundle_id") = 0, py::arg("sort_key") = -1,
++             py::arg("xfer_priority") = static_cast<int>(TaskQueue::PRIORITY_HIGH),
+              py::call_guard<py::gil_scoped_release>())
+         .def("zip_wait", &Context::zip_wait, "Wait for zip_to_mem to complete",
+              py::call_guard<py::gil_scoped_release>())
+diff --git a/iaxl/csrc/torch_ext/xfer.cpp b/iaxl/csrc/torch_ext/xfer.cpp
+index 0d866e5..361bf9a 100644
+--- a/iaxl/csrc/torch_ext/xfer.cpp
++++ b/iaxl/csrc/torch_ext/xfer.cpp
+@@ -7,7 +7,7 @@
+ #include <vector>
+ 
+ void Context::xfer_chunks_batch(const std::vector<int64_t> &chunk_indices,
+-                                const std::vector<int64_t> &cpu_block_indices) {
++                                const std::vector<int64_t> &cpu_block_indices, int priority) {
+     PROFILE_SCOPE_FMT("xfer_chunks_batch(%s,stream=%llu,n=%zu,i0=%ld)", name_.c_str(), stream_id_,
+                       chunk_indices.size(), chunk_indices[0]);
+     IAXL_CHECK(chunk_indices.size() == cpu_block_indices.size(),
+@@ -19,26 +19,30 @@ void Context::xfer_chunks_batch(const std::vector<int64_t> &chunk_indices,
+     auto x = xctx_;
+     auto ops = ops_;
+ 
+-    queue_->submit([=, this, chunk_indices = chunk_indices, cpu_block_indices = cpu_block_indices]() {
+-        PROFILE_SCOPE_FMT("xfer_chunks_batch(%s,stream=%llu,n=%zu,i0=%ld)", name_.c_str(),
+-                          stream_id_, chunk_indices.size(), chunk_indices[0]);
+-        xfer_metrics_begin(chunk_indices.size() * pool_->block_bytes);
+-        ops->copy_chunks_batch(x, chunk_indices, cpu_pool_->block_ptrs(cpu_block_indices), h2d);
+-    });
++    queue_->submit(
++        [=, this, chunk_indices = chunk_indices, cpu_block_indices = cpu_block_indices]() {
++            PROFILE_SCOPE_FMT("xfer_chunks_batch(%s,stream=%llu,n=%zu,i0=%ld)", name_.c_str(),
++                              stream_id_, chunk_indices.size(), chunk_indices[0]);
++            xfer_metrics_begin(chunk_indices.size() * pool_->block_bytes);
++            ops->copy_chunks_batch(x, chunk_indices, cpu_pool_->block_ptrs(cpu_block_indices), h2d);
++        },
++        priority);
+ }
+ 
+-void Context::xfer_finish() {
++void Context::xfer_finish(int priority) {
+     PROFILE_SCOPE_FMT("xfer_finish(%s,stream=%llu)", name_.c_str(), stream_id_);
+     auto event = event_;
+     auto x = xctx_;
+     auto ops = ops_;
+     auto *ev_flag = &event_recorded_;
+ 
+-    xfer_last_future_ = queue_->submit([=, this]() {
+-        PROFILE_SCOPE_FMT("xfer_finish(%s,stream=%llu)", name_.c_str(), stream_id_);
+-        ops->context_record_event(x, event);
+-        ev_flag->store(true, std::memory_order_release);
+-    });
++    xfer_last_future_ = queue_->submit(
++        [=, this]() {
++            PROFILE_SCOPE_FMT("xfer_finish(%s,stream=%llu)", name_.c_str(), stream_id_);
++            ops->context_record_event(x, event);
++            ev_flag->store(true, std::memory_order_release);
++        },
++        priority);
+ }
+ 
+ void Context::xfer_wait() {
+diff --git a/iaxl/csrc/torch_ext/zip.cpp b/iaxl/csrc/torch_ext/zip.cpp
+index f16d1d4..b1b6339 100644
+--- a/iaxl/csrc/torch_ext/zip.cpp
++++ b/iaxl/csrc/torch_ext/zip.cpp
+@@ -33,6 +33,7 @@ struct UnzipFromMemWork : std::enable_shared_from_this<UnzipFromMemWork> {
+     std::vector<std::string> chunk_ids;
+     std::vector<int64_t> chunk_indices;     // blocks of ctx->pool()
+     std::vector<int64_t> cpu_block_indices; // blocks of ctx->cpu_pool()
++    int xfer_priority = TaskQueue::PRIORITY_HIGH;
+     std::shared_ptr<std::promise<void>> promise;
+ 
+     void execute(bool is_retry) {
+@@ -91,8 +92,8 @@ struct UnzipFromMemWork : std::enable_shared_from_this<UnzipFromMemWork> {
+ 
+         mem->release_deletion_guard();
+ 
+-        ctx->xfer_chunks_batch(chunk_indices, cpu_block_indices);
+-        ctx->xfer_finish();
++        ctx->xfer_chunks_batch(chunk_indices, cpu_block_indices, xfer_priority);
++        ctx->xfer_finish(xfer_priority);
+ 
+         promise->set_value();
+     }
+@@ -150,11 +151,15 @@ void Context::unzip_from_mem(kv_pool::Mem &mem, const std::string &label,
+                              const std::vector<std::string> &chunk_labels,
+                              const std::vector<int64_t> &chunk_indices,
+                              const std::vector<int64_t> &cpu_block_indices, int priority,
+-                             uint64_t bundle_id, int64_t sort_key) {
++                             uint64_t bundle_id, int64_t sort_key, int xfer_priority) {
+     PROFILE_SCOPE_FMT("unzip_from_mem %s/%s", label.c_str(), tensor_key.c_str());
+     IAXL_CHECK(chunk_labels.size() == chunk_indices.size() &&
+                    chunk_indices.size() == cpu_block_indices.size(),
+                "unzip_from_mem: chunk_labels, chunk_indices and cpu_block_indices differ");
++    if (xfer_priority < 0 || xfer_priority >= TaskQueue::NUM_PRIORITIES) {
++        throw std::invalid_argument(
++            "unzip_from_mem: xfer_priority must be in [PRIORITY_P0, PRIORITY_P3]");
++    }
+     pool_->check_indices(chunk_indices);
+     cpu_pool_->check_indices(cpu_block_indices);
+ 
+@@ -171,6 +176,7 @@ void Context::unzip_from_mem(kv_pool::Mem &mem, const std::string &label,
+     work->chunk_ids = chunk_labels;
+     work->chunk_indices = chunk_indices;
+     work->cpu_block_indices = cpu_block_indices;
++    work->xfer_priority = xfer_priority;
+     work->promise = promise;
+ 
+     omp_queue().submit(
+diff --git a/iaxl/kvflow/flow.py b/iaxl/kvflow/flow.py
+index 4a7453b..abc02dd 100644
+--- a/iaxl/kvflow/flow.py
++++ b/iaxl/kvflow/flow.py
+@@ -324,6 +324,7 @@ class KVFlow:
+         priorities: Optional[Dict[str, int]] = None,
+         bundle_id: int = 0,
+         sort_keys: Optional[Dict[str, int]] = None,
++        xfer_priority: int = 0,
+     ) -> Dict[str, Task]:
+         """tensor_keys: names of registered KV pools (one per layer).
+         priorities / sort_keys: OMP-Main level / sort key per tensor key (None: 0 / -1)."""
+@@ -365,6 +366,7 @@ class KVFlow:
+                 priority=priority,
+                 bundle_id=bundle_id,
+                 sort_key=sort_key,
++                xfer_priority=xfer_priority,
+             )
+ 
+             results[tensor_key] = task = Task(
+diff --git a/iaxl/kvstore/kvstore.py b/iaxl/kvstore/kvstore.py
+index c74b106..88b14d0 100644
+--- a/iaxl/kvstore/kvstore.py
++++ b/iaxl/kvstore/kvstore.py
+@@ -279,6 +279,7 @@ class KVStoreLocal:
+         label: Optional[str] = None,
+         priorities: Optional[Dict[str, int]] = None,
+         bundle_id: int = 0,
++        xfer_priority: int = 0,
+     ) -> Dict[str, Task]:
+         # priorities: OMP-Main level per layer name (None: 0); bundle_id: for set_bundles_priority.
+         if self.has_only_mode:
+@@ -302,6 +303,7 @@ class KVStoreLocal:
+             priorities=priorities,
+             bundle_id=bundle_id,
+             sort_keys=sort_keys,
++            xfer_priority=xfer_priority,
+         )
+ 
+     def set_bundles_priority(self, bundle_ids: List[int], priority: int) -> int:
+diff --git a/iaxl/remote_pool/kvstore_remote.py b/iaxl/remote_pool/kvstore_remote.py
+index e18eb45..201bfd1 100644
+--- a/iaxl/remote_pool/kvstore_remote.py
++++ b/iaxl/remote_pool/kvstore_remote.py
+@@ -133,7 +133,12 @@ class KVStoreRemote:
+         return self._xfer(rpc.PUT, block_indices, block_hashs, layer_names, description, "put", label=label)
+ 
+     def get(self, block_indices, block_hashs, layer_names=None, description="",
+-            label=None, priorities=None, bundle_id=0) -> Dict[str, RemoteTask]:
++            label=None, priorities=None, bundle_id=0,
++            xfer_priority: int = 0) -> Dict[str, RemoteTask]:
++        if xfer_priority != 0:
++            raise NotImplementedError(
++                "KVStoreRemote.get does not support non-zero xfer_priority"
++            )
+         return self._xfer(rpc.GET, block_indices, block_hashs, layer_names, description, "get",
+                           label=label, priorities=priorities, bundle_id=bundle_id)
+ 
+diff --git a/kvshrink/async_load_config.py b/kvshrink/async_load_config.py
+index ae9ee26..6b7afd5 100644
+--- a/kvshrink/async_load_config.py
++++ b/kvshrink/async_load_config.py
+@@ -4,6 +4,7 @@
+ """Configuration policy for KVShrink asynchronous KV loading."""
+ 
+ import logging
++import math
+ import os
+ from collections.abc import Mapping
+ from dataclasses import dataclass
+@@ -225,3 +226,144 @@ def load_async_load_layer_config_from_env(
+         num_layers=num_layers,
+         dynamic_map_configured=True,
+     )
++
++
++@dataclass(frozen=True)
++class LoadBudgetConfig:
++    mode: str
++    load_token_budget: int
++    prefetch_budget_ratio: float
++    sync_load_max_reqs: int
++    async_load_max_reqs: int
++
++
++def build_load_budget_config(
++    load_token_budget: int,
++    prefetch_budget_ratio: float,
++    load_token_budget_promote_cap: int = 0,
++    sync_load_max_reqs: int = 0,
++    async_load_max_reqs: int = 0,
++) -> LoadBudgetConfig:
++    if load_token_budget < 0:
++        raise ValueError(
++            "KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET must be >= 0, got "
++            f"{load_token_budget}"
++        )
++    if not math.isfinite(prefetch_budget_ratio) or prefetch_budget_ratio < 0.0:
++        raise ValueError(
++            "KVSHRINK_VLLM_KV_PREFETCH_BUDGET_RATIO must be a finite "
++            f"number >= 0, got {prefetch_budget_ratio}"
++        )
++    if load_token_budget_promote_cap not in (0, 1):
++        raise ValueError(
++            "KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET_PROMOTE_CAP must be 0 or 1, "
++            f"got {load_token_budget_promote_cap}"
++        )
++    if sync_load_max_reqs < 0:
++        raise ValueError(
++            "KVSHRINK_VLLM_KV_SYNC_LOAD_MAX_REQS must be >= 0, got "
++            f"{sync_load_max_reqs}"
++        )
++    if async_load_max_reqs < 0:
++        raise ValueError(
++            "KVSHRINK_VLLM_KV_ASYNC_LOAD_MAX_REQS must be >= 0, got "
++            f"{async_load_max_reqs}"
++        )
++    token_mode_enabled = load_token_budget > 0
++    req_mode_enabled = sync_load_max_reqs > 0 or async_load_max_reqs > 0
++    if token_mode_enabled and req_mode_enabled:
++        raise ValueError(
++            "Cannot enable both KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET and "
++            "KVSHRINK_VLLM_KV_SYNC_LOAD_MAX_REQS / "
++            "KVSHRINK_VLLM_KV_ASYNC_LOAD_MAX_REQS"
++        )
++    if load_token_budget_promote_cap == 1 and not token_mode_enabled:
++        raise ValueError(
++            "KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET_PROMOTE_CAP=1 requires "
++            "KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET > 0"
++        )
++    if async_load_max_reqs > 0 and sync_load_max_reqs == 0:
++        raise ValueError(
++            "KVSHRINK_VLLM_KV_ASYNC_LOAD_MAX_REQS > 0 requires "
++            "KVSHRINK_VLLM_KV_SYNC_LOAD_MAX_REQS > 0"
++        )
++
++    if token_mode_enabled:
++        mode = (
++            "token_budget_capped"
++            if load_token_budget_promote_cap == 1
++            else "token_budget"
++        )
++        logger.warning(
++            "Ignoring KVSHRINK_VLLM_KV_ASYNC_LOAD_* because "
++            "KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET=%d enables %s mode",
++            load_token_budget,
++            mode,
++        )
++    elif req_mode_enabled:
++        mode = "req_concurrency"
++        logger.warning(
++            "Ignoring KVSHRINK_VLLM_KV_ASYNC_LOAD_* because "
++            "KVSHRINK_VLLM_KV_SYNC_LOAD_MAX_REQS=%d, "
++            "KVSHRINK_VLLM_KV_ASYNC_LOAD_MAX_REQS=%d enables %s mode",
++            sync_load_max_reqs,
++            async_load_max_reqs,
++            mode,
++        )
++    else:
++        mode = "off"
++
++    return LoadBudgetConfig(
++        mode=mode,
++        load_token_budget=load_token_budget,
++        prefetch_budget_ratio=prefetch_budget_ratio,
++        sync_load_max_reqs=sync_load_max_reqs,
++        async_load_max_reqs=async_load_max_reqs,
++    )
++
++
++def load_load_budget_config_from_env(
++    environ: Mapping[str, str] | None = None,
++) -> LoadBudgetConfig:
++    source = os.environ if environ is None else environ
++
++    def required(name: str) -> str:
++        try:
++            value = source[name]
++        except KeyError as error:
++            raise ValueError(
++                f"{name} must be set; source setvars.sh before starting vLLM"
++            ) from error
++        if not value:
++            raise ValueError(f"{name} must not be empty")
++        return value
++
++    def required_int(name: str) -> int:
++        value = required(name)
++        try:
++            return int(value)
++        except ValueError as error:
++            raise ValueError(f"{name} must be an integer, got {value!r}") from error
++
++    def required_float(name: str) -> float:
++        value = required(name)
++        try:
++            return float(value)
++        except ValueError as error:
++            raise ValueError(f"{name} must be a float, got {value!r}") from error
++
++    return build_load_budget_config(
++        load_token_budget=required_int("KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET"),
++        prefetch_budget_ratio=required_float(
++            "KVSHRINK_VLLM_KV_PREFETCH_BUDGET_RATIO"
++        ),
++        load_token_budget_promote_cap=required_int(
++            "KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET_PROMOTE_CAP"
++        ),
++        sync_load_max_reqs=required_int(
++            "KVSHRINK_VLLM_KV_SYNC_LOAD_MAX_REQS"
++        ),
++        async_load_max_reqs=required_int(
++            "KVSHRINK_VLLM_KV_ASYNC_LOAD_MAX_REQS"
++        ),
++    )
+diff --git a/kvshrink/kvshrink_connector.py b/kvshrink/kvshrink_connector.py
+index f262c92..17893d3 100644
+--- a/kvshrink/kvshrink_connector.py
++++ b/kvshrink/kvshrink_connector.py
+@@ -34,13 +34,17 @@ if TYPE_CHECKING:
+     from vllm.forward_context import ForwardContext
+     from vllm.v1.attention.backend import AttentionMetadata
+     from vllm.v1.core.kv_cache_manager import KVCacheBlocks
++    from vllm.v1.outputs import KVConnectorOutput
+     from vllm.v1.request import Request
+ 
+ from iaxl import KVStore, setup_root_logger
+ from iaxl.envs import envs as iaxl_envs
+ from iaxl.utils.affinity import bind_cpu_affinity, bind_intel_accel
+ 
+-from .async_load_config import load_async_load_layer_config_from_env
++from .async_load_config import (
++    load_async_load_layer_config_from_env,
++    load_load_budget_config_from_env,
++)
+ from .vllm_patch import patch_kimi_k3_mla_kv_transfer
+ 
+ setup_root_logger(show_pid_tid=False)
+@@ -106,11 +110,27 @@ class RequestMetadata:
+         )
+ 
+ 
++@dataclass
++class PendingDecision:
++    req_state: ReqState
++    ext_tokens: int
++    is_async: bool
++    uncached_tokens: int
++
++
++@dataclass
++class P1ReqState:
++    ext_tokens: int
++    uncached_tokens: int
++    stage: str
++
++
+ @dataclass
+ class KVShrinkConnectorMetadata(KVConnectorMetadata):
+     reqs_to_load: RequestMetadata
+     reqs_to_save: RequestMetadata
+     scheduled_req_ids: set[ReqId] = field(default_factory=set)
++    reqs_to_promote: list[ReqId] = field(default_factory=list)
+ 
+ 
+ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
+@@ -206,11 +226,22 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
+         self.global_size = self.dp_size * self.tp_size
+ 
+         self._req_states: dict[ReqId, ReqState] = {}
++        self._p1_states: dict[ReqId, P1ReqState] = {}
++        self._step_p0_load_tokens = 0
++        self._step_p0_load_reqs = 0
++        self._step_compute_tokens = 0
++        self._step_prefill_admitted: dict[ReqId, int] = {}
++        self._prefill_remaining: dict[ReqId, int] = {}
++        self._pending_decisions: dict[ReqId, PendingDecision] = {}
++        self._known_hit_tokens: dict[ReqId, int] = {}
++        self._step_blocked = False
++        self._finished_before_free: set[ReqId] = set()
+         self._reqs_to_load = RequestMetadata()
+         self._reqs_to_save = RequestMetadata()
+         self._current_get_tasks: Optional[dict[str, Any]] = None
+         self._current_put_tasks: dict[ReqId, list[dict[str, Any]]] = {}
+         self._deferred_finished_req_ids: set[ReqId] = set()
++        self._promote_requested: set[ReqId] = set()
+         self._last_layer_name: Optional[str] = None
+         # vLLM layer name -> KVStore key (the layer index as a string): short keys
+         # cut the per-block hashing/RPC cost of the long module names.
+@@ -233,9 +264,25 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
+         # 0 means no bundle in the TaskQueue.
+         self._next_load_bundle_id = 1
+ 
+-        self._async_load_layer_config = load_async_load_layer_config_from_env(
+-            num_layers=self.num_layers,
++        self._load_budget_config = load_load_budget_config_from_env()
++        self.load_budget_mode = self._load_budget_config.mode
++        self.load_token_budget = self._load_budget_config.load_token_budget
++        self.sync_load_max_reqs = self._load_budget_config.sync_load_max_reqs
++        self.async_load_max_reqs = self._load_budget_config.async_load_max_reqs
++        self.compute_token_budget = (
++            vllm_config.scheduler_config.max_num_batched_tokens
+         )
++        if self.load_budget_mode == "off":
++            self._async_load_layer_config = load_async_load_layer_config_from_env(
++                num_layers=self.num_layers,
++            )
++            self.prefetch_token_budget = 0
++        elif self.load_budget_mode == "req_concurrency":
++            self._async_load_layer_config = None
++            self.prefetch_token_budget = 0
++        else:
++            self._async_load_layer_config = None
++            self.prefetch_token_budget = self._compute_prefetch_token_budget()
+ 
+         if role == KVConnectorRole.SCHEDULER:
+             _, hash_block_size = resolve_kv_cache_block_sizes(
+@@ -274,6 +321,44 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
+                 self._bind_cpu_affinity()
+                 self._bind_intel_accel()
+ 
++    def _compute_bytes_per_block_per_rank(self) -> int:
++        total_page_bytes = 0
++        for group in self.kv_cache_config.kv_cache_groups:
++            group_spec = group.kv_cache_spec
++            per_layer_specs: dict[str, Any] = {}
++            if isinstance(group_spec, UniformTypeKVCacheSpecs):
++                per_layer_specs = group_spec.kv_cache_specs
++            for layer_name in group.layer_names:
++                if extract_layer_index(layer_name) >= self.num_layers:
++                    continue
++                layer_spec = per_layer_specs.get(layer_name, group_spec)
++                if isinstance(layer_spec, MambaSpec):
++                    continue
++                total_page_bytes += layer_spec.page_size_bytes
++        if total_page_bytes <= 0:
++            raise ValueError(
++                f"Invalid total Attention page_size_bytes: {total_page_bytes}"
++            )
++        return total_page_bytes
++
++    def _compute_prefetch_token_budget(self) -> int:
++        raw_prefetch_budget = int(
++            self.load_token_budget * self._load_budget_config.prefetch_budget_ratio
++        )
++        is_cpu_in_place = self.vllm_device == "cpu" and not (
++            iaxl_envs.IAXL_KV_DATA_SHUFFLE or iaxl_envs.IAXL_KV_LOSSY_TRUNC
++        )
++        if is_cpu_in_place:
++            return raw_prefetch_budget
++        scratch_bytes = iaxl_envs.IAXL_SCRATCH_POOL_SIZE_GB * (1024**3)
++        bytes_per_block = self._compute_bytes_per_block_per_rank()
++        scratch_tokens = (scratch_bytes * self.block_size) // bytes_per_block
++        save_reserve_tokens = 4 * self.compute_token_budget
++        max_prefetch_tokens = max(
++            0, scratch_tokens - self.load_token_budget - save_reserve_tokens
++        )
++        return min(raw_prefetch_budget, max_prefetch_tokens)
++
+     def _bind_cpu_affinity(self) -> None:
+         spec = os.getenv("KVSHRINK_CPU_OMP_THREADS_BIND")
+         if spec:
+@@ -307,13 +392,143 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
+     # Scheduler Side Methods
+     ############################################################
+ 
++    def _p1_inflight_tokens(self) -> int:
++        total = 0
++        for p1_state in self._p1_states.values():
++            if p1_state.stage in ("PREFETCHING", "PROMOTING", "READY_FOR_FORWARD"):
++                total += p1_state.ext_tokens
++        return total
++
++    def _has_unpromoted_p1(self) -> bool:
++        for p1_state in self._p1_states.values():
++            if p1_state.stage in ("PREFETCHING", "PROMOTING"):
++                return True
++        return False
++
++    def _has_unscheduled_ready_p1(self) -> bool:
++        for p1_state in self._p1_states.values():
++            if p1_state.stage == "READY_FOR_FORWARD":
++                return True
++        return False
++
++    def _prefill_backlog_tokens(self) -> int:
++        total = 0
++        for remaining in self._prefill_remaining.values():
++            total += remaining
++        return total
++
++    def _p1_inflight_reqs(self) -> int:
++        count = 0
++        for p1_state in self._p1_states.values():
++            if p1_state.stage in ("PREFETCHING", "PROMOTING", "READY_FOR_FORWARD"):
++                count += 1
++        return count
++
++    def _prefetch_enabled(self) -> bool:
++        if self.load_budget_mode == "req_concurrency":
++            return self.async_load_max_reqs > 0
++        return self.prefetch_token_budget > 0
++
++    def _passes_tier1_compute_gate(self, uncached_tokens: int) -> bool:
++        if not self._prefetch_enabled():
++            return True
++        backlog = self._prefill_backlog_tokens()
++        if backlog == 0 and self._step_compute_tokens == 0:
++            return True
++        remaining_compute = (
++            self.compute_token_budget
++            - min(backlog, self.compute_token_budget)
++            - self._step_compute_tokens
++        )
++        return uncached_tokens <= remaining_compute
++
++    def _can_admit_sync_p0(
++        self, ext_tokens: int, uncached_tokens: int
++    ) -> bool:
++        if self.has_mamba:
++            return False
++        if self._has_unpromoted_p1() or self._has_unscheduled_ready_p1():
++            return False
++        if self.load_budget_mode == "req_concurrency":
++            fits_load = self._step_p0_load_reqs < self.sync_load_max_reqs
++        else:
++            fits_load = self._step_p0_load_reqs == 0 or (
++                self._step_p0_load_tokens + ext_tokens <= self.load_token_budget
++            )
++        if not fits_load:
++            return False
++        return self._passes_tier1_compute_gate(uncached_tokens)
++
++    def _can_admit_prefetch_p1(self, ext_tokens: int) -> bool:
++        if self.load_budget_mode == "req_concurrency":
++            inflight_reqs = self._p1_inflight_reqs()
++            if self.has_mamba and inflight_reqs == 0:
++                return True
++            return (
++                self.async_load_max_reqs > 0
++                and inflight_reqs < self.async_load_max_reqs
++            )
++        inflight = self._p1_inflight_tokens()
++        if self.has_mamba:
++            if inflight == 0:
++                return True
++            return (
++                self.prefetch_token_budget > 0
++                and inflight + ext_tokens <= self.prefetch_token_budget
++            )
++        if self.prefetch_token_budget == 0:
++            return False
++        return (
++            inflight == 0
++            or inflight + ext_tokens <= self.prefetch_token_budget
++        )
++
++    def _can_promote_p1(
++        self,
++        promote_reqs: int,
++        promote_compute_tokens: int,
++        promote_ext_tokens: int,
++        p1_state: P1ReqState,
++    ) -> bool:
++        if promote_reqs == 0:
++            return True
++        if (
++            promote_compute_tokens + p1_state.uncached_tokens
++            > self.compute_token_budget
++        ):
++            return False
++        if self.load_budget_mode == "token_budget_capped":
++            return (
++                promote_ext_tokens + p1_state.ext_tokens
++                <= self.load_token_budget
++            )
++        if self.load_budget_mode == "req_concurrency":
++            return promote_reqs < self.sync_load_max_reqs
++        return True
++
+     def get_num_new_matched_tokens(
+         self,
+         request: "Request",
+         num_computed_tokens: int,
+-    ) -> tuple[int, bool]:
+-        if self._req_states.pop(request.request_id, None) is not None:
+-            logger.warning("Discarded stale state for request %s", request.request_id)
++    ) -> tuple[Optional[int], bool]:
++        if self.load_budget_mode != "off":
++            cached_hit_tokens = self._known_hit_tokens.get(request.request_id)
++            if cached_hit_tokens is not None:
++                cached_uncached = max(
++                    0,
++                    request.num_tokens - num_computed_tokens - cached_hit_tokens,
++                )
++                if self._step_blocked or (
++                    not self._can_admit_sync_p0(
++                        cached_hit_tokens, cached_uncached
++                    )
++                    and not self._can_admit_prefetch_p1(cached_hit_tokens)
++                ):
++                    self._step_blocked = True
++                    return None, False
++        else:
++            if self._req_states.pop(request.request_id, None) is not None:
++                logger.warning("Discarded stale state for request %s", request.request_id)
+ 
+         # vLLM always computes the last prompt token, so it is never loaded.
+         num_blocks = (request.num_tokens - 1) // self.block_size
+@@ -326,7 +541,6 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
+             existence_cache=existence_cache,
+             block_hashes=block_hashes,
+         )
+-        self._req_states[request.request_id] = state
+ 
+         matched_blocks = next(
+             (
+@@ -355,34 +569,77 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
+         matched_tokens = matched_blocks * self.block_size
+         num_new_tokens = max(0, matched_tokens - num_computed_tokens)
+ 
+-        # Decide sync vs async for this request. The load can only be async when
+-        # there are external tokens to load and async is enabled. Concurrency is
+-        # approximated by the number of in-flight requests (this one included).
+-        selected_layers = self._async_load_layer_config.select(
+-            len(self._req_states)
+-        )
+-        # Mamba layers lead the worker's layer order and have no layer-load
+-        # hook, so the early-start window must cover them. -1 keeps its
+-        # meaning (wait for every layer); 0 asks for a synchronous load, which
+-        # hybrid cannot do, so it becomes that window as well.
+-        if self.has_mamba and selected_layers >= 0:
+-            selected_layers += self.num_mamba_layers
+-        # A dynamic-map layer value of 0 selects synchronous loading. It is not
+-        # an async request that resumes before layer 0.
+-        use_async = num_new_tokens > 0 and selected_layers != 0
+-        state.is_async = use_async
+-        if use_async:
+-            state.async_load_layers = selected_layers
++        if self.load_budget_mode == "off":
++            self._req_states[request.request_id] = state
+ 
+-        logger.info(
+-            f"get_num_new_matched_tokens, req-{request.request_id}, "
+-            f"externally-cached tokens: {num_new_tokens}, "
+-            f"locally-cached tokens: {num_computed_tokens}, async={use_async}, "
+-            f"selected_load_layers={selected_layers}, "
+-            f"async_load_layers={state.async_load_layers}, "
+-            f"shared_prefix_boundary={request.shared_prefix_boundary}"
++            # Decide sync vs async for this request. The load can only be async when
++            # there are external tokens to load and async is enabled. Concurrency is
++            # approximated by the number of in-flight requests (this one included).
++            selected_layers = self._async_load_layer_config.select(
++                len(self._req_states)
++            )
++            # Mamba layers lead the worker's layer order and have no layer-load
++            # hook, so the early-start window must cover them. -1 keeps its
++            # meaning (wait for every layer); 0 asks for a synchronous load, which
++            # hybrid cannot do, so it becomes that window as well.
++            if self.has_mamba and selected_layers >= 0:
++                selected_layers += self.num_mamba_layers
++            # A dynamic-map layer value of 0 selects synchronous loading. It is not
++            # an async request that resumes before layer 0.
++            use_async = num_new_tokens > 0 and selected_layers != 0
++            state.is_async = use_async
++            if use_async:
++                state.async_load_layers = selected_layers
++
++            logger.info(
++                f"get_num_new_matched_tokens, req-{request.request_id}, "
++                f"externally-cached tokens: {num_new_tokens}, "
++                f"locally-cached tokens: {num_computed_tokens}, async={use_async}, "
++                f"selected_load_layers={selected_layers}, "
++                f"async_load_layers={state.async_load_layers}, "
++                f"shared_prefix_boundary={request.shared_prefix_boundary}"
++            )
++            return num_new_tokens, use_async
++
++        uncached_tokens = max(
++            0, request.num_tokens - num_computed_tokens - num_new_tokens
+         )
+-        return num_new_tokens, use_async
++        if num_new_tokens == 0:
++            self._known_hit_tokens.pop(request.request_id, None)
++            self._pending_decisions[request.request_id] = PendingDecision(
++                req_state=state,
++                ext_tokens=0,
++                is_async=False,
++                uncached_tokens=uncached_tokens,
++            )
++            return 0, False
++
++        if not self._step_blocked and self._can_admit_sync_p0(
++            num_new_tokens, uncached_tokens
++        ):
++            state.is_async = False
++            self._pending_decisions[request.request_id] = PendingDecision(
++                req_state=state,
++                ext_tokens=num_new_tokens,
++                is_async=False,
++                uncached_tokens=uncached_tokens,
++            )
++            return num_new_tokens, False
++
++        if not self._step_blocked and self._can_admit_prefetch_p1(num_new_tokens):
++            state.is_async = True
++            state.async_load_layers = -1
++            self._pending_decisions[request.request_id] = PendingDecision(
++                req_state=state,
++                ext_tokens=num_new_tokens,
++                is_async=True,
++                uncached_tokens=uncached_tokens,
++            )
++            return num_new_tokens, True
++
++        self._known_hit_tokens[request.request_id] = num_new_tokens
++        self._step_blocked = True
++        return None, False
+ 
+     def update_state_after_alloc(
+         self,
+@@ -390,28 +647,116 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
+         blocks: "KVCacheBlocks",
+         num_external_tokens: int,
+     ) -> None:
++        if self.load_budget_mode == "off":
++            state = self._req_states.get(request.request_id)
++            if state is None:
++                raise RuntimeError(f"Missing state for request {request.request_id}")
++
++            if num_external_tokens == 0:
++                return
++            if num_external_tokens % self.block_size != 0:
++                raise ValueError("External token count must be block aligned")
++
++            block_ids = blocks.get_block_ids()
++            load_start = state.num_computed_tokens // self.block_size
++            load_end = load_start + num_external_tokens // self.block_size
++            assert load_end <= len(state.block_hashes)
++
++            # A mamba table is null up to the hit boundary, so the same slice
++            # leaves only the slot that receives the saved state.
++            self._reqs_to_load.add_request(
++                request.request_id,
++                tuple(list(ids[load_start:load_end]) for ids in block_ids),
++                state.block_hashes[load_start:load_end],
++                is_async=state.is_async,
++                async_load_layers=state.async_load_layers,
++            )
++            return
++
++        decision = self._pending_decisions.pop(request.request_id, None)
++        if decision is not None:
++            if self._req_states.pop(request.request_id, None) is not None:
++                logger.warning(
++                    "Discarded stale state for request %s", request.request_id
++                )
++            state = decision.req_state
++            self._req_states[request.request_id] = state
++            self._known_hit_tokens.pop(request.request_id, None)
++            use_async = num_external_tokens > 0 and decision.is_async
++            state.is_async = use_async
++            state.async_load_layers = -1
++            selected_layers = -1 if use_async else 0
++            logger.info(
++                "get_num_new_matched_tokens, req-%s, "
++                "externally-cached tokens: %d, "
++                "locally-cached tokens: %d, async=%s, "
++                "selected_load_layers=%d, "
++                "async_load_layers=%d, "
++                "shared_prefix_boundary=%d",
++                request.request_id,
++                num_external_tokens,
++                state.num_computed_tokens,
++                use_async,
++                selected_layers,
++                state.async_load_layers,
++                request.shared_prefix_boundary,
++            )
++            if num_external_tokens == 0:
++                uncached = max(0, request.num_tokens - state.num_computed_tokens)
++                self._step_compute_tokens += uncached
++                self._step_prefill_admitted[request.request_id] = uncached
++                return
++            if num_external_tokens % self.block_size != 0:
++                raise ValueError("External token count must be block aligned")
++            block_ids = blocks.get_block_ids()
++            load_start = state.num_computed_tokens // self.block_size
++            load_end = load_start + num_external_tokens // self.block_size
++            assert load_end <= len(state.block_hashes)
++            sliced_blocks: list[list[int]] = []
++            for ids in block_ids:
++                sliced_blocks.append(list(ids[load_start:load_end]))
++            self._reqs_to_load.add_request(
++                request.request_id,
++                tuple(sliced_blocks),
++                state.block_hashes[load_start:load_end],
++                is_async=use_async,
++                async_load_layers=state.async_load_layers,
++            )
++            if use_async:
++                self._p1_states[request.request_id] = P1ReqState(
++                    ext_tokens=num_external_tokens,
++                    uncached_tokens=decision.uncached_tokens,
++                    stage="PREFETCHING",
++                )
++            else:
++                self._step_p0_load_tokens += num_external_tokens
++                self._step_p0_load_reqs += 1
++                self._step_compute_tokens += decision.uncached_tokens
++                self._step_prefill_admitted[request.request_id] = (
++                    decision.uncached_tokens
++                )
++            return
++
+         state = self._req_states.get(request.request_id)
+         if state is None:
+             raise RuntimeError(f"Missing state for request {request.request_id}")
+-
+         if num_external_tokens == 0:
++            p1_state = self._p1_states.get(request.request_id)
++            if p1_state is not None:
++                p1_state.stage = "SCHEDULED_THIS_STEP"
++                self._step_compute_tokens += p1_state.uncached_tokens
++                self._step_prefill_admitted[request.request_id] = (
++                    p1_state.uncached_tokens
++                )
++                if self.load_budget_mode in (
++                    "token_budget_capped",
++                    "req_concurrency",
++                ):
++                    self._step_p0_load_tokens += p1_state.ext_tokens
++                    self._step_p0_load_reqs += 1
+             return
+-        if num_external_tokens % self.block_size != 0:
+-            raise ValueError("External token count must be block aligned")
+-
+-        block_ids = blocks.get_block_ids()
+-        load_start = state.num_computed_tokens // self.block_size
+-        load_end = load_start + num_external_tokens // self.block_size
+-        assert load_end <= len(state.block_hashes)
+-
+-        # A mamba table is null up to the hit boundary, so the same slice
+-        # leaves only the slot that receives the saved state.
+-        self._reqs_to_load.add_request(
+-            request.request_id,
+-            tuple(list(ids[load_start:load_end]) for ids in block_ids),
+-            state.block_hashes[load_start:load_end],
+-            is_async=state.is_async,
+-            async_load_layers=state.async_load_layers,
++        raise RuntimeError(
++            f"Missing pending decision for external load of request {request.request_id}"
+         )
+ 
+     def _add_request_to_save(
+@@ -452,13 +797,37 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
+                 req_id, block_ids, state.block_hashes[start:end]
+             )
+ 
++    def update_connector_output(
++        self, connector_output: "KVConnectorOutput"
++    ) -> None:
++        if connector_output.finished_recving:
++            connector_output.finished_recving.difference_update(
++                self._finished_before_free
++            )
++        if connector_output.finished_sending:
++            self._finished_before_free.difference_update(
++                connector_output.finished_sending
++            )
++        if self.load_budget_mode != "off" and connector_output.finished_recving:
++            for req_id in connector_output.finished_recving:
++                p1_state = self._p1_states.get(req_id)
++                if p1_state is not None:
++                    p1_state.stage = "READY_FOR_FORWARD"
++
+     def request_finished(
+         self,
+         request: "Request",
+         block_ids: list[int],
+     ) -> tuple[bool, Optional[dict[str, Any]]]:
+         # True = defer freeing to get_finished() (async load/save may still run).
+-        self._req_states.pop(request.request_id, None)
++        req_id = request.request_id
++        self._req_states.pop(req_id, None)
++        self._p1_states.pop(req_id, None)
++        self._pending_decisions.pop(req_id, None)
++        self._known_hit_tokens.pop(req_id, None)
++        self._prefill_remaining.pop(req_id, None)
++        self._step_prefill_admitted.pop(req_id, None)
++        self._finished_before_free.add(req_id)
+         return True, None
+ 
+     def request_finished_all_groups(
+@@ -499,6 +868,60 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
+                 num_scheduled_tokens[req_id],
+             )
+ 
++        reqs_to_promote: list[ReqId] = []
++        if self.load_budget_mode != "off":
++            for req_id in list(self._p1_states.keys()):
++                p1_state = self._p1_states[req_id]
++                if req_id in num_scheduled_tokens:
++                    del self._p1_states[req_id]
++                elif p1_state.stage == "SCHEDULED_THIS_STEP":
++                    p1_state.stage = "READY_FOR_FORWARD"
++
++            promote_compute_tokens = 0
++            promote_ext_tokens = 0
++            promote_reqs = 0
++            for p1_state in self._p1_states.values():
++                if p1_state.stage in ("READY_FOR_FORWARD", "PROMOTING"):
++                    promote_compute_tokens += p1_state.uncached_tokens
++                    promote_ext_tokens += p1_state.ext_tokens
++                    promote_reqs += 1
++
++            for req_id, p1_state in self._p1_states.items():
++                if p1_state.stage != "PREFETCHING":
++                    continue
++                if not self._can_promote_p1(
++                    promote_reqs,
++                    promote_compute_tokens,
++                    promote_ext_tokens,
++                    p1_state,
++                ):
++                    break
++                p1_state.stage = "PROMOTING"
++                reqs_to_promote.append(req_id)
++                promote_compute_tokens += p1_state.uncached_tokens
++                promote_ext_tokens += p1_state.ext_tokens
++                promote_reqs += 1
++
++            for req_id, uncached in self._step_prefill_admitted.items():
++                if req_id in num_scheduled_tokens:
++                    self._prefill_remaining[req_id] = uncached
++            for req_id in list(self._prefill_remaining.keys()):
++                scheduled = num_scheduled_tokens.get(req_id, 0)
++                if scheduled <= 0:
++                    continue
++                remaining = self._prefill_remaining[req_id] - scheduled
++                if remaining <= 0:
++                    del self._prefill_remaining[req_id]
++                else:
++                    self._prefill_remaining[req_id] = remaining
++
++            self._step_p0_load_tokens = 0
++            self._step_p0_load_reqs = 0
++            self._step_compute_tokens = 0
++            self._step_prefill_admitted.clear()
++            self._pending_decisions.clear()
++            self._step_blocked = False
++
+         # kvshrink loads asynchronously, but its start_load_kv only submits
+         # host-side work; running it before the forward keeps the 0.23-style
+         # placement (0.29 would otherwise defer it to post_forward).
+@@ -508,6 +931,7 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
+             reqs_to_save=self._reqs_to_save,
+             # scheduler_output.num_scheduled_tokens is a dict keyed by req id.
+             scheduled_req_ids=set(scheduler_output.num_scheduled_tokens.keys()),
++            reqs_to_promote=reqs_to_promote,
+         )
+         self._reqs_to_load = RequestMetadata()
+         self._reqs_to_save = RequestMetadata()
+@@ -651,7 +1075,7 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
+             )
+ 
+         # Wait only on promoted requests scheduled in this forward; a no-forward batch waits on none.
+-        if forward_context.attn_metadata is not None:
++        if self.load_budget_mode == "off" and forward_context.attn_metadata is not None:
+             duplicates = (
+                 self._active_promoted_tasks.keys()
+                 & self._early_promoted_tasks.keys()
+@@ -679,37 +1103,77 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
+ 
+         # Submit asynchronous loads per request; they are polled across
+         # scheduler steps in get_finished().
+-        for req_id, request in async_reqs:
+-            # First N layers at P1 overtake waiting remaining layers, which stay at P2 until raised.
+-            priorities: dict[str, int] = {}
+-            has_remaining_layers = False
+-            for layer_index, layer_name in enumerate(self._layer_names):
+-                # -1 promotes only after every layer is loaded.
+-                if request.async_load_layers == -1 or layer_index < request.async_load_layers:
++        if self.load_budget_mode == "off":
++            for req_id, request in async_reqs:
++                # First N layers at P1 overtake waiting remaining layers, which stay at P2 until raised.
++                priorities: dict[str, int] = {}
++                has_remaining_layers = False
++                for layer_index, layer_name in enumerate(self._layer_names):
++                    # -1 promotes only after every layer is loaded.
++                    if request.async_load_layers == -1 or layer_index < request.async_load_layers:
++                        priorities[layer_name] = LOAD_PRIORITY_P1
++                    else:
++                        priorities[layer_name] = LOAD_PRIORITY_P2
++                        has_remaining_layers = True
++                load_bundle_id = self._next_load_bundle_id
++                self._next_load_bundle_id += 1
++                tasks: dict[str, Any] = {}
++                for index, (is_mamba, layer_names) in enumerate(self.groups):
++                    if not layer_names:  # draft-only group
++                        continue
++                    block_ids, block_hashes = request.for_group(index)
++                    tasks.update(self._store().get(
++                        block_indices=block_ids,
++                        block_hashs=block_hashes,
++                        layer_names=layer_names,
++                        description=req_id,
++                        label="mamba" if is_mamba else None,
++                        priorities=priorities,
++                        bundle_id=load_bundle_id,
++                    ))
++                self._pending_load_tasks[req_id] = tasks
++                self._pending_load_layers[req_id] = request.async_load_layers
++                if has_remaining_layers:
++                    self._load_bundle_ids[req_id] = load_bundle_id
++        else:
++            ordered_group_indices: list[int] = []
++            for index, (is_mamba, _group_layers) in enumerate(self.groups):
++                if is_mamba:
++                    ordered_group_indices.append(index)
++            for index, (is_mamba, _group_layers) in enumerate(self.groups):
++                if not is_mamba:
++                    ordered_group_indices.append(index)
++
++            for req_id, request in async_reqs:
++                priorities = {}
++                for layer_name in self._layer_names:
+                     priorities[layer_name] = LOAD_PRIORITY_P1
+-                else:
+-                    priorities[layer_name] = LOAD_PRIORITY_P2
+-                    has_remaining_layers = True
+-            load_bundle_id = self._next_load_bundle_id
+-            self._next_load_bundle_id += 1
+-            tasks: dict[str, Any] = {}
+-            for index, (is_mamba, layer_names) in enumerate(self.groups):
+-                if not layer_names:  # draft-only group
+-                    continue
+-                block_ids, block_hashes = request.for_group(index)
+-                tasks.update(self._store().get(
+-                    block_indices=block_ids,
+-                    block_hashs=block_hashes,
+-                    layer_names=layer_names,
+-                    description=req_id,
+-                    label="mamba" if is_mamba else None,
+-                    priorities=priorities,
+-                    bundle_id=load_bundle_id,
+-                ))
+-            self._pending_load_tasks[req_id] = tasks
+-            self._pending_load_layers[req_id] = request.async_load_layers
+-            if has_remaining_layers:
+-                self._load_bundle_ids[req_id] = load_bundle_id
++                tasks = {}
++                for index in ordered_group_indices:
++                    is_mamba, layer_names = self.groups[index]
++                    if not layer_names:
++                        continue
++                    block_ids, block_hashes = request.for_group(index)
++                    tasks.update(
++                        self._store().get(
++                            block_indices=block_ids,
++                            block_hashs=block_hashes,
++                            layer_names=layer_names,
++                            description=req_id,
++                            label="mamba" if is_mamba else None,
++                            priorities=priorities,
++                            xfer_priority=LOAD_PRIORITY_P1,
++                        )
++                    )
++                self._pending_load_tasks[req_id] = tasks
++                self._pending_load_layers[req_id] = -1
++
++            for req_id in metadata.reqs_to_promote:
++                if (
++                    req_id in self._pending_load_tasks
++                    and req_id not in self._deferred_finished_req_ids
++                ):
++                    self._promote_requested.add(req_id)
+ 
+     def wait_for_layer_load(self, layer_name: str) -> None:
+         if not self._current_get_tasks and not self._active_promoted_tasks:
+@@ -793,10 +1257,24 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
+     def get_finished(
+         self, finished_req_ids: set[str]
+     ) -> tuple[Optional[set[str]], Optional[set[str]]]:
++        self._deferred_finished_req_ids.update(finished_req_ids)
++        self._promote_requested.difference_update(finished_req_ids)
++
+         # Poll asynchronous load tasks submitted in start_load_kv().
+         finished_recving: set[str] = set()
+         for req_id in list(self._pending_load_tasks.keys()):
++            if req_id in self._deferred_finished_req_ids:
++                continue
+             tasks = self._pending_load_tasks[req_id]
++            if self.load_budget_mode != "off":
++                if req_id not in self._promote_requested:
++                    continue
++                if self._store().get_wait(get_results=tasks, wait=False):
++                    del self._pending_load_tasks[req_id]
++                    del self._pending_load_layers[req_id]
++                    self._promote_requested.discard(req_id)
++                    finished_recving.add(req_id)
++                continue
+             async_load_layers = self._pending_load_layers[req_id]
+             if async_load_layers == -1:
+                 # Require all layers before marking the load finished.
+@@ -816,7 +1294,6 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
+                     self._early_promoted_tasks[req_id] = tasks
+                     finished_recving.add(req_id)
+ 
+-        self._deferred_finished_req_ids.update(finished_req_ids)
+         completed: set[str] = set()
+ 
+         for req_id in self._deferred_finished_req_ids:
+diff --git a/setvars.sh b/setvars.sh
+index f0e98fc..a3c2248 100644
+--- a/setvars.sh
++++ b/setvars.sh
+@@ -63,6 +63,11 @@ export KVSHRINK_VLLM_KV_ASYNC_LOAD_ENABLED=${KVSHRINK_VLLM_KV_ASYNC_LOAD_ENABLED
+ export KVSHRINK_VLLM_KV_ASYNC_LOAD_LAYERS=${KVSHRINK_VLLM_KV_ASYNC_LOAD_LAYERS:--1}       # -1=wait all layers, N=start prefill after first N layers (used when DYNAMIC=0)
+ export KVSHRINK_VLLM_KV_ASYNC_LOAD_LAYERS_DYNAMIC=${KVSHRINK_VLLM_KV_ASYNC_LOAD_LAYERS_DYNAMIC:-1} # 0=fixed LAYERS, 1=select layers from DYNAMIC_MAP per request concurrency
+ export KVSHRINK_VLLM_KV_ASYNC_LOAD_LAYERS_DYNAMIC_MAP="${KVSHRINK_VLLM_KV_ASYNC_LOAD_LAYERS_DYNAMIC_MAP:-0-3:0,4-6:8,7-:16}" # Contiguous START-END:LAYERS rules from 0; 0 layers means sync and the final range is open-ended
++export KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET=${KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET:-0}
++export KVSHRINK_VLLM_KV_PREFETCH_BUDGET_RATIO=${KVSHRINK_VLLM_KV_PREFETCH_BUDGET_RATIO:-2.0}
++export KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET_PROMOTE_CAP=${KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET_PROMOTE_CAP:-0}
++export KVSHRINK_VLLM_KV_SYNC_LOAD_MAX_REQS=${KVSHRINK_VLLM_KV_SYNC_LOAD_MAX_REQS:-0}
++export KVSHRINK_VLLM_KV_ASYNC_LOAD_MAX_REQS=${KVSHRINK_VLLM_KV_ASYNC_LOAD_MAX_REQS:-0}
+ 
+ # ---- vLLM ------------------------------------------------------------------
+ export MODEL="${MODEL:-Qwen/Qwen3-32B}" # Hugging Face model ID or local model path
+@@ -237,7 +242,12 @@ printf '%s\n' \
+     "  KVSHRINK_VLLM_KV_ASYNC_LOAD_ENABLED=$KVSHRINK_VLLM_KV_ASYNC_LOAD_ENABLED" \
+     "  KVSHRINK_VLLM_KV_ASYNC_LOAD_LAYERS=$KVSHRINK_VLLM_KV_ASYNC_LOAD_LAYERS" \
+     "  KVSHRINK_VLLM_KV_ASYNC_LOAD_LAYERS_DYNAMIC=$KVSHRINK_VLLM_KV_ASYNC_LOAD_LAYERS_DYNAMIC" \
+-    "  KVSHRINK_VLLM_KV_ASYNC_LOAD_LAYERS_DYNAMIC_MAP=$KVSHRINK_VLLM_KV_ASYNC_LOAD_LAYERS_DYNAMIC_MAP"
++    "  KVSHRINK_VLLM_KV_ASYNC_LOAD_LAYERS_DYNAMIC_MAP=$KVSHRINK_VLLM_KV_ASYNC_LOAD_LAYERS_DYNAMIC_MAP" \
++    "  KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET=$KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET" \
++    "  KVSHRINK_VLLM_KV_PREFETCH_BUDGET_RATIO=$KVSHRINK_VLLM_KV_PREFETCH_BUDGET_RATIO" \
++    "  KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET_PROMOTE_CAP=$KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET_PROMOTE_CAP" \
++    "  KVSHRINK_VLLM_KV_SYNC_LOAD_MAX_REQS=$KVSHRINK_VLLM_KV_SYNC_LOAD_MAX_REQS" \
++    "  KVSHRINK_VLLM_KV_ASYNC_LOAD_MAX_REQS=$KVSHRINK_VLLM_KV_ASYNC_LOAD_MAX_REQS"
+ 
+ # ---- docker (used by start.sh) ---------------------------------------------
+ # A recipe's setvars.post.sh may edit CONTAINER_NAME, ENV_VARS and DOCKER_RUN_ARGS; --name and

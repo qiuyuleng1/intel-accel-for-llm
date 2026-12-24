@@ -1,0 +1,103 @@
+diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
+index 83ed59799e..c8d9901af1 100644
+--- a/vllm/v1/core/sched/scheduler.py
++++ b/vllm/v1/core/sched/scheduler.py
+@@ -1,6 +1,7 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+ import itertools
++import os
+ import time
+ from collections import defaultdict, deque
+ from collections.abc import Iterable
+@@ -133,6 +134,32 @@ class Scheduler(SchedulerInterface):
+             1 if not vllm_config.model_config.is_diffusion else 0
+         )
+ 
++        self.kvshrink_max_prefill_reqs = int(
++            os.environ.get("KVSHRINK_SCHED_MAX_PREFILL_REQS", "0")
++        )
++        if self.kvshrink_max_prefill_reqs < 0:
++            raise ValueError(
++                "KVSHRINK_SCHED_MAX_PREFILL_REQS must be >= 0, got "
++                f"{self.kvshrink_max_prefill_reqs}"
++            )
++        self.kvshrink_load_token_budget = int(
++            os.environ.get("KVSHRINK_SCHED_LOAD_TOKEN_BUDGET", "0")
++        )
++        if self.kvshrink_load_token_budget < 0:
++            raise ValueError(
++                "KVSHRINK_SCHED_LOAD_TOKEN_BUDGET must be >= 0, got "
++                f"{self.kvshrink_load_token_budget}"
++            )
++        if (
++            self.kvshrink_max_prefill_reqs > 0
++            or self.kvshrink_load_token_budget > 0
++        ):
++            logger.info(
++                "KVShrink scheduler limits: max_prefill_reqs=%d, load_token_budget=%d",
++                self.kvshrink_max_prefill_reqs,
++                self.kvshrink_load_token_budget,
++            )
++
+         # Create KVConnector for the Scheduler. Note that each Worker
+         # will have a corresponding KVConnector with Role=WORKER.
+         # KV Connector pushes/pull of remote KVs for P/D and offloading.
+@@ -774,6 +801,12 @@ class Scheduler(SchedulerInterface):
+         # Next, schedule the WAITING requests.
+         if not preempted_reqs and self._pause_state == PauseState.UNPAUSED:
+             step_skipped_waiting = create_request_queue(self.policy)
++            step_prefill_reqs = 0
++            for running_req in scheduled_running_reqs:
++                if running_req.is_prefill_chunk:
++                    step_prefill_reqs += 1
++            step_external_load_reqs = 0
++            step_external_load_tokens = 0
+ 
+             while (self.waiting or self.skipped_waiting) and token_budget > 0:
+                 if input_budget <= draft_slots:
+@@ -783,6 +816,11 @@ class Scheduler(SchedulerInterface):
+                 num_running = len(self.running) + self.num_waiting_for_streaming_input
+                 if num_running >= self.max_num_running_reqs:
+                     break
++                if (
++                    self.kvshrink_max_prefill_reqs > 0
++                    and step_prefill_reqs >= self.kvshrink_max_prefill_reqs
++                ):
++                    break
+ 
+                 request_queue = self._select_waiting_queue_for_scheduling()
+                 assert request_queue is not None
+@@ -904,6 +942,19 @@ class Scheduler(SchedulerInterface):
+                         )
+                         connector_prefix_cache_hits = num_external_computed_tokens
+ 
++                        if (
++                            self.kvshrink_load_token_budget > 0
++                            and not load_kv_async
++                            and num_external_computed_tokens > 0
++                            and step_external_load_reqs > 0
++                            and (
++                                step_external_load_tokens
++                                + num_external_computed_tokens
++                                > self.kvshrink_load_token_budget
++                            )
++                        ):
++                            break
++
+                     # Total computed tokens (local + external).
+                     num_computed_tokens = (
+                         num_new_local_computed_tokens + num_external_computed_tokens
+@@ -1157,9 +1208,12 @@ class Scheduler(SchedulerInterface):
+                     continue
+ 
+                 self.running.append(request)
++                step_prefill_reqs += 1
+                 if num_external_computed_tokens > 0:
+                     # load_kv_async is False here
+                     has_sync_kv_loads = True
++                    step_external_load_reqs += 1
++                    step_external_load_tokens += num_external_computed_tokens
+                 if self.log_stats:
+                     request.record_event(
+                         EngineCoreEventType.SCHEDULED, scheduled_timestamp

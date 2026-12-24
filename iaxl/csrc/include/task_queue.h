@@ -33,7 +33,27 @@ class TaskQueue {
         PRIORITY_LOW = PRIORITY_P3
     };
 
-    explicit TaskQueue(const char *name) : name_(name) {}
+    explicit TaskQueue(const char *name, size_t low_priority_high_watermark = 0,
+                       size_t low_priority_low_watermark = 0,
+                       size_t low_priority_drain_batch = 2)
+        : name_(name),
+          low_priority_high_watermark_(low_priority_high_watermark),
+          low_priority_low_watermark_(low_priority_low_watermark),
+          low_priority_drain_batch_(low_priority_drain_batch) {
+        if (low_priority_high_watermark_ == 0 && low_priority_low_watermark_ != 0) {
+            throw std::invalid_argument(
+                "TaskQueue low_priority_low_watermark requires low_priority_high_watermark > 0");
+        }
+        if (low_priority_high_watermark_ > 0 &&
+            low_priority_low_watermark_ >= low_priority_high_watermark_) {
+            throw std::invalid_argument(
+                "TaskQueue low_priority_low_watermark must be less than "
+                "low_priority_high_watermark");
+        }
+        if (low_priority_drain_batch_ == 0) {
+            throw std::invalid_argument("TaskQueue low_priority_drain_batch must be > 0");
+        }
+    }
 
     ~TaskQueue() { shutdown(); }
 
@@ -186,6 +206,41 @@ class TaskQueue {
         return true;
     }
 
+    int select_level_locked() {
+        const size_t low_size = tasks_[PRIORITY_LOW].size();
+        if (low_priority_high_watermark_ > 0) {
+            if (!draining_low_priority_ && low_size >= low_priority_high_watermark_) {
+                draining_low_priority_ = true;
+                low_priority_burst_remaining_ = low_priority_drain_batch_;
+            } else if (draining_low_priority_ && low_size <= low_priority_low_watermark_) {
+                draining_low_priority_ = false;
+                low_priority_burst_remaining_ = 0;
+            }
+        }
+
+        if (!tasks_[PRIORITY_P0].empty()) {
+            return PRIORITY_P0;
+        }
+
+        const bool has_mid = !tasks_[PRIORITY_P1].empty() || !tasks_[PRIORITY_P2].empty();
+        if (draining_low_priority_ && !tasks_[PRIORITY_LOW].empty()) {
+            if (!has_mid || low_priority_burst_remaining_ > 0) {
+                if (low_priority_burst_remaining_ > 0) {
+                    --low_priority_burst_remaining_;
+                }
+                return PRIORITY_LOW;
+            }
+            low_priority_burst_remaining_ = low_priority_drain_batch_;
+        }
+
+        for (int level = PRIORITY_P1; level < NUM_PRIORITIES; ++level) {
+            if (!tasks_[level].empty()) {
+                return level;
+            }
+        }
+        return -1;
+    }
+
     void worker_loop() {
         while (true) {
             Item item;
@@ -198,13 +253,10 @@ class TaskQueue {
                     return;
                 }
 
-                for (auto &level : tasks_) {
-                    if (!level.empty()) {
-                        item = std::move(level.front());
-                        level.pop_front();
-                        break;
-                    }
-                }
+                const int level = select_level_locked();
+                IAXL_CHECK(level >= 0, "TaskQueue worker_loop: no pending task");
+                item = std::move(tasks_[level].front());
+                tasks_[level].pop_front();
             }
 
             item.fn();
@@ -212,6 +264,11 @@ class TaskQueue {
     }
 
     const char *name_;
+    size_t low_priority_high_watermark_ = 0;
+    size_t low_priority_low_watermark_ = 0;
+    size_t low_priority_drain_batch_ = 2;
+    bool draining_low_priority_ = false;
+    size_t low_priority_burst_remaining_ = 0;
     std::thread worker_;
     std::mutex mutex_;
     std::condition_variable cv_;

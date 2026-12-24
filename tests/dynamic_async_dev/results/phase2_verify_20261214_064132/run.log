@@ -1,0 +1,75 @@
+=== [STAGE 1/5] bash -n and py_compile ===
+=== [STAGE 2/5] pip install -e . --no-build-isolation ===
+Obtaining file:///home/pese/qiuyu/iaxl-dynamic-async
+  Checking if build backend supports build_editable: started
+  Checking if build backend supports build_editable: finished with status 'done'
+  Preparing editable metadata (pyproject.toml): started
+  Preparing editable metadata (pyproject.toml): finished with status 'done'
+Building wheels for collected packages: iaxl
+  Building editable for iaxl (pyproject.toml): started
+  Building editable for iaxl (pyproject.toml): finished with status 'done'
+  Created wheel for iaxl: filename=iaxl-1.6.0-0.editable-cp312-cp312-linux_x86_64.whl size=2949 sha256=cedaf1c9652a89a7bf7c7d668b814f2bc4f757baf18a845912c40539f935ad07
+  Stored in directory: /tmp/pip-ephem-wheel-cache-597cm0ku/wheels/c7/0f/b7/f0fdbc6aa00ffa243db0c5e9987b2048c3decb2933e6f6d10c
+Successfully built iaxl
+Installing collected packages: iaxl
+Successfully installed iaxl-1.6.0
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+
+[notice] A new release of pip is available: 26.2.1 -> 26.3.1
+[notice] To update, run: python3.12 -m pip install --upgrade pip
+=== [STAGE 3/5] Phase 2 unit tests & iaxl_unittest ===
+test_budget_formula_6000d_l20_uniform_mamba_draft (__main__.TestSubstep1ConfigAndBudget.test_budget_formula_6000d_l20_uniform_mamba_draft) ... ok
+test_build_load_budget_config_validation (__main__.TestSubstep1ConfigAndBudget.test_build_load_budget_config_validation) ... WARNING 12-14 06:42:19,962 [async_load_config.py:252] Ignoring KVSHRINK_VLLM_KV_ASYNC_LOAD_* because KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET=65536 enables load-budget mode
+ok
+test_load_load_budget_config_from_env (__main__.TestSubstep1ConfigAndBudget.test_load_load_budget_config_from_env) ... WARNING 12-14 06:42:19,962 [async_load_config.py:252] Ignoring KVSHRINK_VLLM_KV_ASYNC_LOAD_* because KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET=65536 enables load-budget mode
+ok
+test_80pct_hit_compute_gate_and_3a_promotion (__main__.TestSubstep2SchedulerStateMachine.test_80pct_hit_compute_gate_and_3a_promotion) ... INFO 12-14 06:42:19,972 [kvshrink_connector.py:637] get_num_new_matched_tokens, req-R1, externally-cached tokens: 25600, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-14 06:42:19,973 [kvshrink_connector.py:637] get_num_new_matched_tokens, req-R2, externally-cached tokens: 25600, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-14 06:42:19,973 [kvshrink_connector.py:637] get_num_new_matched_tokens, req-R3, externally-cached tokens: 25600, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-14 06:42:19,974 [kvshrink_connector.py:637] get_num_new_matched_tokens, req-R4, externally-cached tokens: 25600, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-14 06:42:19,974 [kvshrink_connector.py:637] get_num_new_matched_tokens, req-R5, externally-cached tokens: 25600, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-14 06:42:19,974 [kvshrink_connector.py:637] get_num_new_matched_tokens, req-R6, externally-cached tokens: 25600, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+ok
+test_allocate_slots_failure_leaves_no_leak (__main__.TestSubstep2SchedulerStateMachine.test_allocate_slots_failure_leaves_no_leak) ... ok
+test_burst_16_requests_three_tiers_and_logging (__main__.TestSubstep2SchedulerStateMachine.test_burst_16_requests_three_tiers_and_logging) ... INFO 12-14 06:42:19,978 [kvshrink_connector.py:637] get_num_new_matched_tokens, req-R1, externally-cached tokens: 32000, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-14 06:42:19,980 [kvshrink_connector.py:637] get_num_new_matched_tokens, req-R2, externally-cached tokens: 32000, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-14 06:42:19,982 [kvshrink_connector.py:637] get_num_new_matched_tokens, req-R3, externally-cached tokens: 32000, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-14 06:42:19,983 [kvshrink_connector.py:637] get_num_new_matched_tokens, req-R4, externally-cached tokens: 32000, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-14 06:42:19,985 [kvshrink_connector.py:637] get_num_new_matched_tokens, req-R5, externally-cached tokens: 32000, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-14 06:42:19,986 [kvshrink_connector.py:637] get_num_new_matched_tokens, req-R6, externally-cached tokens: 32000, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+ok
+test_cold_request_passes_when_step_blocked_and_cleanup (__main__.TestSubstep2SchedulerStateMachine.test_cold_request_passes_when_step_blocked_and_cleanup) ... INFO 12-14 06:42:20,001 [kvshrink_connector.py:637] get_num_new_matched_tokens, req-COLD, externally-cached tokens: 0, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+ok
+test_legacy_path_unchanged_when_budget_zero (__main__.TestSubstep2SchedulerStateMachine.test_legacy_path_unchanged_when_budget_zero) ... INFO 12-14 06:42:20,001 [kvshrink_connector.py:542] get_num_new_matched_tokens, req-legacy-1, externally-cached tokens: 4080, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+ok
+test_mamba_fallback_when_prefetch_budget_zero (__main__.TestSubstep2SchedulerStateMachine.test_mamba_fallback_when_prefetch_budget_zero) ... INFO 12-14 06:42:20,004 [kvshrink_connector.py:637] get_num_new_matched_tokens, req-M1, externally-cached tokens: 32000, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+ok
+test_no_double_compute_subtraction_in_same_step (__main__.TestSubstep2SchedulerStateMachine.test_no_double_compute_subtraction_in_same_step) ... INFO 12-14 06:42:20,006 [kvshrink_connector.py:637] get_num_new_matched_tokens, req-R1, externally-cached tokens: 16000, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+ok
+test_no_queue_jumping_and_cached_lookup_on_almost_full_window (__main__.TestSubstep2SchedulerStateMachine.test_no_queue_jumping_and_cached_lookup_on_almost_full_window) ... INFO 12-14 06:42:20,008 [kvshrink_connector.py:637] get_num_new_matched_tokens, req-R1, externally-cached tokens: 30400, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-14 06:42:20,009 [kvshrink_connector.py:637] get_num_new_matched_tokens, req-R2, externally-cached tokens: 30400, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-14 06:42:20,010 [kvshrink_connector.py:637] get_num_new_matched_tokens, req-R3, externally-cached tokens: 30400, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-14 06:42:20,011 [kvshrink_connector.py:637] get_num_new_matched_tokens, req-R4, externally-cached tokens: 30400, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-14 06:42:20,013 [kvshrink_connector.py:637] get_num_new_matched_tokens, req-R5, externally-cached tokens: 30400, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-14 06:42:20,015 [kvshrink_connector.py:637] get_num_new_matched_tokens, req-R6, externally-cached tokens: 30400, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+ok
+test_scheduler_abort_filter_both_paths (__main__.TestSubstep3AbortRace.test_scheduler_abort_filter_both_paths) ... ok
+test_worker_abort_order_both_paths (__main__.TestSubstep3AbortRace.test_worker_abort_order_both_paths) ... ok
+test_kvflow_cuda_roundtrip_with_xfer_priority (__main__.TestSubstep4XferPriority.test_kvflow_cuda_roundtrip_with_xfer_priority) ... ok
+test_kvstore_remote_rejects_nonzero_xfer_priority (__main__.TestSubstep4XferPriority.test_kvstore_remote_rejects_nonzero_xfer_priority) ... ok
+test_mamba_groups_submitted_first_and_promote_gating (__main__.TestSubstep5WorkerPromoteAndMambaOrder.test_mamba_groups_submitted_first_and_promote_gating) ... FAIL
+
+======================================================================
+FAIL: test_mamba_groups_submitted_first_and_promote_gating (__main__.TestSubstep5WorkerPromoteAndMambaOrder.test_mamba_groups_submitted_first_and_promote_gating)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/pese/qiuyu/iaxl-dynamic-async/tests/dynamic_async_dev/test_phase2_load_budget.py", line 926, in test_mamba_groups_submitted_first_and_promote_gating
+    self.assertIsNone(completed1)
+AssertionError: {'LATE_DONE'} is not None
+
+----------------------------------------------------------------------
+Ran 16 tests in 4.367s
+
+FAILED (failures=1)
+[iaxl] config: qat_zip=ON iaa_zip=OFF cpu_zip=OFF qat_instances=4 iaa_instances=0 iaa_zip_ratio=0 cpu_zip_threads=0 omp_threads=4 use_omp=ON cpus=256 compression=ON zip_level=1 data_shuffle=OFF exponent_only=OFF lossy_trunc=0 dsa_gd=OFF profile=disabled
+PHASE2_VERIFY_EXIT=1

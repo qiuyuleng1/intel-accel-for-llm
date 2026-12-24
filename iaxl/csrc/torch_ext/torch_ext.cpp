@@ -132,8 +132,10 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         .def("xfer_chunks_batch", &Context::xfer_chunks_batch,
              "Transfer pool[chunk_indices[i]] <-> cpu_pool[cpu_block_indices[i]] (async)",
              py::arg("chunk_indices"), py::arg("cpu_block_indices"),
+             py::arg("priority") = static_cast<int>(TaskQueue::PRIORITY_HIGH),
              py::call_guard<py::gil_scoped_release>())
         .def("xfer_finish", &Context::xfer_finish, "Record GPU event after all transfers (async)",
+             py::arg("priority") = static_cast<int>(TaskQueue::PRIORITY_HIGH),
              py::call_guard<py::gil_scoped_release>())
         .def("xfer_wait", &Context::xfer_wait, "Wait for raw transfers to complete",
              py::call_guard<py::gil_scoped_release>())
@@ -150,13 +152,14 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
              [](Context &ctx, kv_pool::Mem &mem, const std::string &label,
                 const std::string &tensor_key, std::vector<std::string> chunk_labels,
                 std::vector<int64_t> chunk_indices, const std::vector<int64_t> &cpu_block_indices,
-                int priority, uint64_t bundle_id, int64_t sort_key) {
+                int priority, uint64_t bundle_id, int64_t sort_key, int xfer_priority) {
                  auto shared_labels =
                      std::make_shared<const std::vector<std::string>>(std::move(chunk_labels));
                  auto shared_indices =
                      std::make_shared<const std::vector<int64_t>>(std::move(chunk_indices));
                  ctx.unzip_from_mem(mem, label, tensor_key, shared_labels, shared_indices,
-                                    cpu_block_indices, priority, bundle_id, sort_key);
+                                    cpu_block_indices, priority, bundle_id, sort_key,
+                                    xfer_priority);
              },
              "Retrieve from cache, decompress into CPU pool blocks, and H2D transfer (async).\n"
              "priority: OMP-Main level 0..3 (0 = most urgent); bundle_id: for\n"
@@ -167,6 +170,7 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
              py::arg("chunk_indices"), py::arg("cpu_block_indices"),
              py::arg("priority") = static_cast<int>(TaskQueue::PRIORITY_HIGH),
              py::arg("bundle_id") = 0, py::arg("sort_key") = -1,
+             py::arg("xfer_priority") = static_cast<int>(TaskQueue::PRIORITY_HIGH),
              py::call_guard<py::gil_scoped_release>())
         .def_static(
             "unzip_from_mem_batch",
@@ -174,7 +178,7 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
                std::vector<std::string> chunk_labels, std::vector<int64_t> chunk_indices,
                const std::vector<const kv_pool::StagingAlloc *> &allocations,
                const std::vector<int> &priorities, uint64_t bundle_id,
-               const std::vector<int64_t> &sort_keys) {
+               const std::vector<int64_t> &sort_keys, int xfer_priority) {
                 IAXL_CHECK(allocations.size() == contexts.size() &&
                                priorities.size() == contexts.size() &&
                                sort_keys.size() == contexts.size(),
@@ -190,13 +194,16 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
                     const std::vector<int64_t> &cpu_block_indices =
                         allocations[i] ? allocations[i]->indices : *shared_indices;
                     ctx->unzip_from_mem(mem, label, tensor_key, shared_labels, shared_indices,
-                                        cpu_block_indices, priorities[i], bundle_id, sort_keys[i]);
+                                        cpu_block_indices, priorities[i], bundle_id, sort_keys[i],
+                                        xfer_priority);
                 }
             },
             "unzip_from_mem() for each context; allocations[i] is None when in place.",
             py::arg("cache"), py::arg("label"), py::arg("contexts"), py::arg("chunk_labels"),
             py::arg("chunk_indices"), py::arg("allocations"), py::arg("priorities"),
-            py::arg("bundle_id"), py::arg("sort_keys"), py::call_guard<py::gil_scoped_release>())
+            py::arg("bundle_id"), py::arg("sort_keys"),
+            py::arg("xfer_priority") = static_cast<int>(TaskQueue::PRIORITY_HIGH),
+            py::call_guard<py::gil_scoped_release>())
         .def("zip_wait", &Context::zip_wait, "Wait for zip_to_mem to complete",
              py::call_guard<py::gil_scoped_release>())
         .def("zip_is_complete", &Context::zip_is_complete,

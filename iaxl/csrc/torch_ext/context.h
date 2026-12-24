@@ -73,8 +73,9 @@ class Context {
 
     // pool_[chunk_indices[i]] <-> cpu_pool_[cpu_block_indices[i]] (async).
     void xfer_chunks_batch(const std::vector<int64_t> &chunk_indices,
-                           const std::vector<int64_t> &cpu_block_indices);
-    void xfer_finish();
+                           const std::vector<int64_t> &cpu_block_indices,
+                           int priority = TaskQueue::PRIORITY_HIGH);
+    void xfer_finish(int priority = TaskQueue::PRIORITY_HIGH);
     void xfer_wait();
     bool xfer_is_complete();
 
@@ -92,7 +93,7 @@ class Context {
                         std::shared_ptr<const std::vector<int64_t>> chunk_indices,
                         const std::vector<int64_t> &cpu_block_indices,
                         int priority = TaskQueue::PRIORITY_HIGH, uint64_t bundle_id = 0,
-                        int64_t sort_key = -1);
+                        int64_t sort_key = -1, int xfer_priority = TaskQueue::PRIORITY_HIGH);
 
     void zip_wait();
     bool zip_is_complete();
@@ -208,7 +209,11 @@ inline TaskQueue &d2h_queue() {
 }
 
 inline TaskQueue &omp_queue() {
-    static TaskQueue queue("OMP-Main");
+    constexpr size_t kLowPriorityHighWatermark = 256;
+    constexpr size_t kLowPriorityLowWatermark = 128;
+    constexpr size_t kLowPriorityDrainBatch = 2;
+    static TaskQueue queue("OMP-Main", kLowPriorityHighWatermark, kLowPriorityLowWatermark,
+                           kLowPriorityDrainBatch);
     static const bool initialized = []() {
         if (envs.IAXL_USE_OMP) {
             int omp_threads = envs.IAXL_OMP_THREAD_NUM;

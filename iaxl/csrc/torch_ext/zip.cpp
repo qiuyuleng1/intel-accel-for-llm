@@ -33,6 +33,7 @@ struct UnzipFromMemWork : std::enable_shared_from_this<UnzipFromMemWork> {
     std::shared_ptr<const std::vector<std::string>> chunk_ids;
     std::shared_ptr<const std::vector<int64_t>> chunk_indices; // blocks of ctx->pool()
     std::vector<int64_t> cpu_block_indices; // blocks of ctx->cpu_pool()
+    int xfer_priority = TaskQueue::PRIORITY_HIGH;
     std::shared_ptr<std::promise<void>> promise;
 
     void execute(bool is_retry) {
@@ -93,8 +94,8 @@ struct UnzipFromMemWork : std::enable_shared_from_this<UnzipFromMemWork> {
 
         mem->release_deletion_guard();
 
-        ctx->xfer_chunks_batch(chunk_indices, cpu_block_indices);
-        ctx->xfer_finish();
+        ctx->xfer_chunks_batch(chunk_indices, cpu_block_indices, xfer_priority);
+        ctx->xfer_finish(xfer_priority);
 
         promise->set_value();
     }
@@ -152,11 +153,15 @@ void Context::unzip_from_mem(kv_pool::Mem &mem, const std::string &label,
                              std::shared_ptr<const std::vector<std::string>> chunk_labels,
                              std::shared_ptr<const std::vector<int64_t>> chunk_indices,
                              const std::vector<int64_t> &cpu_block_indices, int priority,
-                             uint64_t bundle_id, int64_t sort_key) {
+                             uint64_t bundle_id, int64_t sort_key, int xfer_priority) {
     PROFILE_SCOPE_FMT("unzip_from_mem %s/%s", label.c_str(), tensor_key.c_str());
     IAXL_CHECK(chunk_labels->size() == chunk_indices->size() &&
                    chunk_indices->size() == cpu_block_indices.size(),
                "unzip_from_mem: chunk_labels, chunk_indices and cpu_block_indices differ");
+    if (xfer_priority < 0 || xfer_priority >= TaskQueue::NUM_PRIORITIES) {
+        throw std::invalid_argument(
+            "unzip_from_mem: xfer_priority must be in [PRIORITY_P0, PRIORITY_P3]");
+    }
     pool_->check_indices(*chunk_indices);
     cpu_pool_.check_indices(cpu_block_indices);
 
@@ -173,6 +178,7 @@ void Context::unzip_from_mem(kv_pool::Mem &mem, const std::string &label,
     work->chunk_ids = std::move(chunk_labels);
     work->chunk_indices = std::move(chunk_indices);
     work->cpu_block_indices = cpu_block_indices;
+    work->xfer_priority = xfer_priority;
     work->promise = promise;
 
     omp_queue().submit(

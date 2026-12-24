@@ -268,6 +268,7 @@ class KVStoreLocal:
         label: Optional[str] = None,
         priorities: Optional[Dict[str, int]] = None,
         bundle_id: int = 0,
+        xfer_priority: int = 0,
     ) -> Dict[str, Task]:
         # priorities: OMP-Main level per layer name (None: 0); bundle_id: for set_bundles_priority.
         if self.has_only_mode:
@@ -291,6 +292,7 @@ class KVStoreLocal:
             priorities=priorities,
             bundle_id=bundle_id,
             sort_keys=sort_keys,
+            xfer_priority=xfer_priority,
         )
 
     def set_bundles_priority(self, bundle_ids: List[int], priority: int) -> int:

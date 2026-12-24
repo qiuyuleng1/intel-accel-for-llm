@@ -1,0 +1,1035 @@
+ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+W1223 03:06:42.018000 656148 torch/_opaque_base.py:6] torch._opaque_base is deprecated, use torch._custom_class_base instead
+W1223 03:06:42.019000 656148 torch/_library/opaque_object.py:288] register_opaque_type is deprecated, use register_custom_class instead
+W1223 03:06:42.019000 656148 torch/_library/opaque_object.py:211] typ='value' is deprecated, use typ='constant' instead
+(APIServer pid=656148) INFO 12-23 03:06:48 [startup.py:38] 
+(APIServer pid=656148) INFO 12-23 03:06:48 [startup.py:38]        █     █     █▄   ▄█
+(APIServer pid=656148) INFO 12-23 03:06:48 [startup.py:38]  ▄▄ ▄█ █     █     █ ▀▄▀ █  version 0.33.0
+(APIServer pid=656148) INFO 12-23 03:06:48 [startup.py:38]   █▄█▀ █     █     █     █  model   /media/model-space/Qwen3-32B
+(APIServer pid=656148) INFO 12-23 03:06:48 [startup.py:38]    ▀▀  ▀▀▀▀▀ ▀▀▀▀▀ ▀     ▀
+(APIServer pid=656148) INFO 12-23 03:06:48 [startup.py:38] 
+(APIServer pid=656148) INFO 12-23 03:06:48 [startup.py:96] non-default args: {'model_tag': '/media/model-space/Qwen3-32B', 'port': 8184, 'model': '/media/model-space/Qwen3-32B', 'trust_remote_code': True, 'max_model_len': 32768, 'tensor_parallel_size': 2, 'block_size': 16, 'gpu_memory_utilization': 0.85, 'enable_prefix_caching': False, 'max_num_batched_tokens': 8192, 'kv_transfer_config': KVTransferConfig(kv_connector='KVShrinkConnector', engine_id='f2c59809-70c7-48e4-aa4b-ff05bfff1c61', kv_buffer_device='cuda', kv_role='kv_both', kv_port=14579, kv_connector_extra_config={}, kv_connector_module_path='kvshrink.kvshrink_connector', enable_permute_local_kv=False, kv_load_failure_policy='fail')}
+(APIServer pid=656148) INFO 12-23 03:06:57 [model.py:744] Resolved architecture: Qwen3ForCausalLM
+(APIServer pid=656148) INFO 12-23 03:06:57 [model.py:2170] Using max model len 32768
+(APIServer pid=656148) INFO 12-23 03:06:57 [scheduler.py:310] Chunked prefill is enabled with max_num_batched_tokens=8192.
+(APIServer pid=656148) INFO 12-23 03:06:57 [kernel.py:480] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'])
+(APIServer pid=656148) WARNING 12-23 03:06:57 [vllm.py:1993] KV connector KVShrinkConnector requires PIECEWISE CUDA graph mode due to layerwise async operations that cannot be captured in CUDA graphs. Overriding cudagraph_mode from FULL_AND_PIECEWISE to PIECEWISE.
+ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+W1223 03:07:02.215000 657625 torch/_opaque_base.py:6] torch._opaque_base is deprecated, use torch._custom_class_base instead
+W1223 03:07:02.216000 657625 torch/_library/opaque_object.py:288] register_opaque_type is deprecated, use register_custom_class instead
+W1223 03:07:02.216000 657625 torch/_library/opaque_object.py:211] typ='value' is deprecated, use typ='constant' instead
+(EngineCore pid=657625) INFO 12-23 03:07:08 [core.py:139] Initializing a V1 LLM engine (v0.33.0) with config: model='/media/model-space/Qwen3-32B', speculative_config=None, tokenizer='/media/model-space/Qwen3-32B', skip_tokenizer_init=False, tokenizer_mode=auto, revision=None, tokenizer_revision=None, trust_remote_code=True, dtype=torch.bfloat16, max_seq_len=32768, download_dir=None, load_format=auto, tensor_parallel_size=2, pipeline_parallel_size=1, data_parallel_size=1, decode_context_parallel_size=1, dcp_comm_backend=ag_rs, disable_custom_all_reduce=False, quantization=None, quantization_config=None, enforce_eager=False, aux_output_config=AuxOutputConfig(enable_return_routed_experts=False, max_bytes=None), kv_cache_dtype=auto, device_config=cuda, structured_outputs_config=StructuredOutputsConfig(backend='auto', disable_any_whitespace=False, disable_additional_properties=False, reasoning_parser='', reasoning_parser_plugin='', enable_in_reasoning=False), observability_config=ObservabilityConfig(show_hidden_metrics_for_version=None, otlp_traces_endpoint=None, collect_detailed_traces=None, per_request_spec_decode_metrics='none', kv_cache_metrics=False, kv_cache_metrics_sample=0.01, custom_histogram_buckets=None, cudagraph_metrics=False, enable_layerwise_nvtx_tracing=False, enable_mfu_metrics=False, enable_mm_processor_stats=False, enable_logging_iteration_details=False, jit_monitor_mode='warn', jit_monitor_verbose=False), seed=0, served_model_name=/media/model-space/Qwen3-32B, enable_prefix_caching=False, enable_chunked_prefill=True, pooler_config=None, compilation_config={'mode': <CompilationMode.VLLM_COMPILE: 3>, 'debug_dump_path': None, 'cache_dir': '', 'compile_cache_save_format': 'binary', 'backend': 'inductor', 'custom_ops': ['none'], 'ir_enable_torch_wrap': True, 'splitting_ops': ['vllm::unified_attention_with_output', 'vllm::unified_mla_attention_with_output', 'vllm::mamba_mixer2', 'vllm::mamba_mixer', 'vllm::short_conv', 'vllm::qwen4_exp_ple_short_conv', 'vllm::qwen4_exp_qsa_with_output', 'vllm::qwen4_exp_qsa_prepare_with_output', 'vllm::linear_attention', 'vllm::qwen_gdn_attention_core', 'vllm::qwen_gdn_attention_core_fused_norm_packed', 'vllm::gdn_attention_core_xpu', 'vllm::olmo_hybrid_gdn_full_forward', 'vllm::sparse_attn_indexer', 'vllm::rocm_aiter_sparse_attn_indexer', 'vllm::deepseek_v4_attention', 'vllm::hpc_rope_norm_forward', 'vllm::unified_kv_cache_update', 'vllm::unified_mla_kv_cache_update'], 'compile_mm_encoder': False, 'cudagraph_mm_encoder': False, 'encoder_cudagraph_token_budgets': [], 'encoder_cudagraph_max_vision_items_per_batch': 0, 'encoder_cudagraph_max_frames_per_batch': None, 'cudagraph_decoder_replay': True, 'decoder_replay_cudagraph_capture_sizes': [], 'decoder_replay_trim_threshold': 768, 'compile_sizes': [], 'compile_ranges_endpoints': [8192], 'inductor_compile_config': {'enable_auto_functionalized_v2': False, 'combo_kernels': True, 'benchmark_combo_kernel': True}, 'inductor_passes': {}, 'cudagraph_mode': <CUDAGraphMode.PIECEWISE: 1>, 'cudagraph_num_of_warmups': 1, 'cudagraph_capture_sizes': [1, 2, 4, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256, 272, 288, 304, 320, 336, 352, 368, 384, 400, 416, 432, 448, 464, 480, 496, 512], 'cudagraph_copy_inputs': False, 'cudagraph_specialize_lora': True, 'use_inductor_graph_partition': False, 'pass_config': {'fuse_norm_quant': False, 'fuse_act_quant': False, 'fuse_attn_quant': False, 'fuse_allreduce_rms': False, 'enable_qk_norm_rope_fusion': False, 'fuse_rope_kvcache_cat_mla': False, 'fuse_act_padding': False, 'fuse_qk_norm_rope_kvcache': False}, 'max_cudagraph_capture_size': 512, 'dynamic_shapes_config': {'type': <DynamicShapesType.BACKED: 'backed'>, 'evaluate_guards': False, 'assume_32_bit_indexing': False}, 'local_cache_dir': None, 'fast_moe_cold_start': False, 'static_all_moe_layers': []}, kernel_config=KernelConfig(ir_op_priority=IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native']), enable_flashinfer_autotune=True, enable_rocm_segmented_attn_autotune=False, enable_cutedsl_warmup=True, enable_jit_warmup=True, monokernel=False, moe_backend='auto', sparse_indexer_topk_backend='auto', linear_backend='auto', linear_backend_per_quant=None)
+(EngineCore pid=657625) INFO 12-23 03:07:08 [multiproc_executor.py:167] DP group leader: node_rank=0, node_rank_within_dp=0, master_addr=127.0.0.1, mq_connect_ip=10.239.11.147 (local), world_size=2, local_world_size=2
+ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+W1223 03:07:11.303000 658609 torch/_opaque_base.py:6] torch._opaque_base is deprecated, use torch._custom_class_base instead
+W1223 03:07:11.303000 658609 torch/_library/opaque_object.py:288] register_opaque_type is deprecated, use register_custom_class instead
+W1223 03:07:11.304000 658609 torch/_library/opaque_object.py:211] typ='value' is deprecated, use typ='constant' instead
+W1223 03:07:11.421000 658608 torch/_opaque_base.py:6] torch._opaque_base is deprecated, use torch._custom_class_base instead
+W1223 03:07:11.421000 658608 torch/_library/opaque_object.py:288] register_opaque_type is deprecated, use register_custom_class instead
+W1223 03:07:11.422000 658608 torch/_library/opaque_object.py:211] typ='value' is deprecated, use typ='constant' instead
+(Worker pid=658608) INFO 12-23 03:07:17 [parallel_state.py:1929] world_size=2 rank=0 local_rank=0 distributed_init_method=file:///tmp/vllm_dist_1c9138c838484834a931a08d6f0202bc backend=nccl
+(Worker pid=658609) INFO 12-23 03:07:17 [parallel_state.py:1929] world_size=2 rank=1 local_rank=1 distributed_init_method=file:///tmp/vllm_dist_1c9138c838484834a931a08d6f0202bc backend=nccl
+ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+(Worker pid=658608) INFO 12-23 03:07:18 [pynccl.py:148] vLLM is using nccl==2.31.2
+(Worker pid=658608) WARNING 12-23 03:07:18 [symm_mem.py:67] SymmMemCommunicator: Device capability 12.0 not supported, communicator is not available.
+(Worker pid=658609) WARNING 12-23 03:07:18 [symm_mem.py:67] SymmMemCommunicator: Device capability 12.0 not supported, communicator is not available.
+(Worker pid=658609) WARNING 12-23 03:07:18 [flashinfer_all_reduce.py:424] FlashInfer All Reduce is disabled because it is not supported for world_size=2.
+(Worker pid=658608) WARNING 12-23 03:07:18 [flashinfer_all_reduce.py:424] FlashInfer All Reduce is disabled because it is not supported for world_size=2.
+(Worker pid=658608) INFO 12-23 03:07:18 [cuda_communicator.py:353] Using ['CUSTOM', 'PYNCCL'] all-reduce backends (in dispatch order) for group 'tp:0' out of potential backends: ['FLASHINFER_PCIE_IPC', 'FLASHINFER', 'NCCL_SYMM_MEM', 'QUICK_REDUCE', 'AITER_CUSTOM', 'CUSTOM', 'SYMM_MEM', 'PYNCCL'].
+(Worker pid=658608) INFO 12-23 03:07:18 [parallel_state.py:2385] rank 0 in world size 2 is assigned as DP rank 0, PP rank 0, PCP rank 0, TP rank 0, ETP rank 0, EP rank N/A, EPLB rank N/A
+(Worker pid=658608) INFO 12-23 03:07:18 [gpu_worker.py:513] Using V2 Model Runner
+(Worker_TP0 pid=658608) INFO 12-23 03:07:19 [model_runner.py:399] Loading model from scratch...
+(Worker_TP0 pid=658608) INFO 12-23 03:07:19 [cuda.py:508] Using FLASH_ATTN attention backend out of potential backends: ['FLASH_ATTN', 'FLASHINFER', 'TRITON_ATTN', 'FLEX_ATTENTION'].
+(Worker_TP0 pid=658608) INFO 12-23 03:07:19 [flash_attn.py:1122] Using FlashAttention version 2
+(Worker_TP0 pid=658608) INFO 12-23 03:07:20 [base_loader.py:82] Initializing model took 0.409637 seconds
+(Worker_TP0 pid=658608) INFO 12-23 03:07:20 [weight_utils.py:1144] Filesystem type for checkpoints: EXT4. Checkpoint size: 61.02 GiB. Available RAM: 1437.32 GiB.
+(Worker_TP0 pid=658608) INFO 12-23 03:07:20 [weight_utils.py:1167] Auto-prefetch is disabled because the filesystem (EXT4) is not a recognized network FS (NFS/Lustre). If you want to force prefetching, start vLLM with --safetensors-load-strategy=prefetch.
+Loading safetensors checkpoint shards:   0% Completed | 0/17 [00:00<?, ?it/s]
+Loading safetensors checkpoint shards:   6% Completed | 1/17 [00:00<00:07,  2.23it/s]
+Loading safetensors checkpoint shards:  12% Completed | 2/17 [00:00<00:07,  2.02it/s]
+Loading safetensors checkpoint shards:  18% Completed | 3/17 [00:01<00:07,  1.95it/s]
+Loading safetensors checkpoint shards:  24% Completed | 4/17 [00:02<00:06,  1.92it/s]
+Loading safetensors checkpoint shards:  29% Completed | 5/17 [00:02<00:06,  1.94it/s]
+Loading safetensors checkpoint shards:  35% Completed | 6/17 [00:03<00:05,  1.98it/s]
+Loading safetensors checkpoint shards:  41% Completed | 7/17 [00:03<00:04,  2.01it/s]
+Loading safetensors checkpoint shards:  47% Completed | 8/17 [00:03<00:04,  2.03it/s]
+Loading safetensors checkpoint shards:  53% Completed | 9/17 [00:04<00:03,  2.08it/s]
+Loading safetensors checkpoint shards:  59% Completed | 10/17 [00:04<00:03,  2.14it/s]
+Loading safetensors checkpoint shards:  65% Completed | 11/17 [00:05<00:02,  2.18it/s]
+Loading safetensors checkpoint shards:  71% Completed | 12/17 [00:05<00:02,  2.22it/s]
+Loading safetensors checkpoint shards:  76% Completed | 13/17 [00:06<00:01,  2.24it/s]
+Loading safetensors checkpoint shards:  82% Completed | 14/17 [00:06<00:01,  2.26it/s]
+Loading safetensors checkpoint shards:  88% Completed | 15/17 [00:07<00:00,  2.27it/s]
+Loading safetensors checkpoint shards:  94% Completed | 16/17 [00:07<00:00,  2.27it/s]
+Loading safetensors checkpoint shards: 100% Completed | 17/17 [00:07<00:00,  2.47it/s]
+Loading safetensors checkpoint shards: 100% Completed | 17/17 [00:07<00:00,  2.17it/s]
+
+(Worker_TP0 pid=658608) INFO 12-23 03:07:27 [default_loader.py:506] Loading weights took 7.86 seconds
+(Worker_TP0 pid=658608) INFO 12-23 03:07:28 [model_runner.py:428] Model loading took 30.59 GiB memory and 9.473921 seconds
+(Worker_TP0 pid=658608) INFO 12-23 03:07:28 [topk_topp_sampler.py:149] Using FlashInfer for top-p & top-k sampling.
+(Worker_TP0 pid=658608) WARNING 12-23 03:07:28 [torch_utils.py:269] OMP_NUM_THREADS=4 is set; leaving Torch threads at 4 for serving. Multi-threaded torch CPU ops during serving can degrade performance through spin-wait contention and cgroup CPU-quota throttling.
+ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+(Worker_TP1 pid=658609) INFO 12-23 03:07:29 [model_runner.py:428] Model loading took 30.59 GiB memory and 9.664141 seconds
+ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+(EngineCore pid=657625) WARNING 12-23 03:07:29 [torch_utils.py:269] OMP_NUM_THREADS=4 is set; leaving Torch threads at 4 for serving. Multi-threaded torch CPU ops during serving can degrade performance through spin-wait contention and cgroup CPU-quota throttling.
+(EngineCore pid=657625) INFO 12-23 03:07:29 [utils.py:381] Using LBNHC KV cache layout.
+(Worker_TP0 pid=658608) INFO 12-23 03:07:30 [monitor.py:40] [backbone] Starting torch.compile
+(Worker_TP1 pid=658609) INFO 12-23 03:07:30 [monitor.py:40] [backbone] Starting torch.compile
+(Worker_TP0 pid=658608) INFO 12-23 03:07:40 [backends.py:1125] [backbone] Using cache directory: /root/.cache/vllm/torch_compile_cache/8736e09dc9/rank_0_0/backbone for vLLM's torch.compile
+(Worker_TP0 pid=658608) INFO 12-23 03:07:40 [backends.py:1187] [backbone] Dynamo bytecode transform time: 9.84 s
+(Worker_TP1 pid=658609) INFO 12-23 03:07:40 [backends.py:1125] [backbone] Using cache directory: /root/.cache/vllm/torch_compile_cache/8736e09dc9/rank_1_0/backbone for vLLM's torch.compile
+(Worker_TP1 pid=658609) INFO 12-23 03:07:40 [backends.py:1187] [backbone] Dynamo bytecode transform time: 10.04 s
+ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+(Worker_TP0 pid=658608) INFO 12-23 03:07:49 [backends.py:417] [backbone] Compiling a graph for compile range (1, 8192) takes 8.63 s
+(Worker_TP1 pid=658609) INFO 12-23 03:07:49 [backends.py:417] [backbone] Compiling a graph for compile range (1, 8192) takes 8.52 s
+(Worker_TP0 pid=658608) INFO 12-23 03:07:55 [backends.py:948] collected artifacts: 65 entries, 3 artifacts, 6227977 bytes total
+(Worker_TP0 pid=658608) INFO 12-23 03:07:55 [decorators.py:752] [backbone] saved AOT compiled function to /root/.cache/vllm/torch_compile_cache/torch_aot_compile/2f9d65ee0b8f3b342e5bb69f802ea04ce901730a07ea7a4002fe2dd37f7348f7/rank_0_0/model
+(Worker_TP0 pid=658608) INFO 12-23 03:07:55 [monitor.py:62] [backbone] torch.compile took 25.29 s in total
+(Worker_TP1 pid=658609) INFO 12-23 03:07:56 [backends.py:948] collected artifacts: 65 entries, 3 artifacts, 6240100 bytes total
+(Worker_TP1 pid=658609) INFO 12-23 03:07:56 [decorators.py:752] [backbone] saved AOT compiled function to /root/.cache/vllm/torch_compile_cache/torch_aot_compile/2f9d65ee0b8f3b342e5bb69f802ea04ce901730a07ea7a4002fe2dd37f7348f7/rank_1_0/model
+(Worker_TP1 pid=658609) INFO 12-23 03:07:56 [monitor.py:62] [backbone] torch.compile took 25.59 s in total
+(Worker_TP1 pid=658609) INFO 12-23 03:07:56 [monitor.py:91] [backbone] Initial profiling/warmup run took 0.02 s
+(Worker_TP0 pid=658608) INFO 12-23 03:07:56 [monitor.py:91] [backbone] Initial profiling/warmup run took 0.43 s
+Capturing CUDA graphs (PIECEWISE):   0%|          | 0/51 [00:00<?, ?it/s]Capturing CUDA graphs (PIECEWISE):   2%|▏         | 1/51 [00:29<24:32, 29.46s/it](EngineCore pid=657625) INFO 12-23 03:08:30 [shm_broadcast.py:878] No available shared memory broadcast block found in 60 seconds. This typically happens when some processes are hanging or doing some time-consuming work (e.g. compilation, weight/kv cache quantization).
+Capturing CUDA graphs (PIECEWISE):   4%|▍         | 2/51 [00:29<10:00, 12.25s/it]Capturing CUDA graphs (PIECEWISE):   6%|▌         | 3/51 [00:29<05:23,  6.75s/it]Capturing CUDA graphs (PIECEWISE):   8%|▊         | 4/51 [00:30<03:15,  4.16s/it]Capturing CUDA graphs (PIECEWISE):  10%|▉         | 5/51 [00:30<02:09,  2.81s/it]Capturing CUDA graphs (PIECEWISE):  12%|█▏        | 6/51 [00:30<01:26,  1.92s/it]Capturing CUDA graphs (PIECEWISE):  14%|█▎        | 7/51 [00:30<00:59,  1.35s/it]Capturing CUDA graphs (PIECEWISE):  16%|█▌        | 8/51 [00:31<00:42,  1.02it/s]Capturing CUDA graphs (PIECEWISE):  18%|█▊        | 9/51 [00:31<00:30,  1.38it/s]Capturing CUDA graphs (PIECEWISE):  20%|█▉        | 10/51 [00:31<00:22,  1.80it/s]Capturing CUDA graphs (PIECEWISE):  22%|██▏       | 11/51 [00:31<00:20,  1.93it/s]Capturing CUDA graphs (PIECEWISE):  24%|██▎       | 12/51 [00:31<00:16,  2.42it/s]Capturing CUDA graphs (PIECEWISE):  25%|██▌       | 13/51 [00:32<00:12,  2.98it/s]Capturing CUDA graphs (PIECEWISE):  27%|██▋       | 14/51 [00:32<00:10,  3.56it/s]Capturing CUDA graphs (PIECEWISE):  29%|██▉       | 15/51 [00:32<00:08,  4.12it/s]Capturing CUDA graphs (PIECEWISE):  31%|███▏      | 16/51 [00:32<00:07,  4.62it/s]Capturing CUDA graphs (PIECEWISE):  33%|███▎      | 17/51 [00:32<00:06,  5.15it/s]Capturing CUDA graphs (PIECEWISE):  35%|███▌      | 18/51 [00:33<00:07,  4.46it/s]Capturing CUDA graphs (PIECEWISE):  37%|███▋      | 19/51 [00:33<00:06,  4.58it/s]Capturing CUDA graphs (PIECEWISE):  39%|███▉      | 20/51 [00:33<00:06,  5.11it/s]Capturing CUDA graphs (PIECEWISE):  41%|████      | 21/51 [00:33<00:05,  5.54it/s]Capturing CUDA graphs (PIECEWISE):  43%|████▎     | 22/51 [00:33<00:04,  5.90it/s]Capturing CUDA graphs (PIECEWISE):  45%|████▌     | 23/51 [00:33<00:04,  6.17it/s]Capturing CUDA graphs (PIECEWISE):  47%|████▋     | 24/51 [00:33<00:04,  6.38it/s]Capturing CUDA graphs (PIECEWISE):  49%|████▉     | 25/51 [00:34<00:03,  6.70it/s]Capturing CUDA graphs (PIECEWISE):  51%|█████     | 26/51 [00:34<00:03,  6.60it/s]Capturing CUDA graphs (PIECEWISE):  53%|█████▎    | 27/51 [00:34<00:04,  4.95it/s]Capturing CUDA graphs (PIECEWISE):  55%|█████▍    | 28/51 [00:34<00:04,  5.51it/s]Capturing CUDA graphs (PIECEWISE):  57%|█████▋    | 29/51 [00:34<00:03,  6.00it/s]Capturing CUDA graphs (PIECEWISE):  59%|█████▉    | 30/51 [00:34<00:03,  6.39it/s]Capturing CUDA graphs (PIECEWISE):  61%|██████    | 31/51 [00:35<00:02,  6.71it/s]Capturing CUDA graphs (PIECEWISE):  63%|██████▎   | 32/51 [00:35<00:02,  6.90it/s]Capturing CUDA graphs (PIECEWISE):  65%|██████▍   | 33/51 [00:35<00:02,  7.05it/s]Capturing CUDA graphs (PIECEWISE):  67%|██████▋   | 34/51 [00:35<00:02,  7.40it/s]Capturing CUDA graphs (PIECEWISE):  69%|██████▊   | 35/51 [00:35<00:03,  5.23it/s]Capturing CUDA graphs (PIECEWISE):  71%|███████   | 36/51 [00:35<00:02,  5.85it/s]Capturing CUDA graphs (PIECEWISE):  73%|███████▎  | 37/51 [00:36<00:02,  6.45it/s]Capturing CUDA graphs (PIECEWISE):  75%|███████▍  | 38/51 [00:36<00:01,  6.95it/s]Capturing CUDA graphs (PIECEWISE):  76%|███████▋  | 39/51 [00:36<00:01,  7.33it/s]Capturing CUDA graphs (PIECEWISE):  78%|███████▊  | 40/51 [00:36<00:01,  7.61it/s]Capturing CUDA graphs (PIECEWISE):  80%|████████  | 41/51 [00:36<00:01,  7.82it/s]Capturing CUDA graphs (PIECEWISE):  82%|████████▏ | 42/51 [00:36<00:01,  8.04it/s]Capturing CUDA graphs (PIECEWISE):  84%|████████▍ | 43/51 [00:36<00:00,  8.23it/s]Capturing CUDA graphs (PIECEWISE):  86%|████████▋ | 44/51 [00:36<00:00,  8.29it/s]Capturing CUDA graphs (PIECEWISE):  88%|████████▊ | 45/51 [00:37<00:01,  5.17it/s]Capturing CUDA graphs (PIECEWISE):  90%|█████████ | 46/51 [00:37<00:00,  5.89it/s]Capturing CUDA graphs (PIECEWISE):  92%|█████████▏| 47/51 [00:37<00:00,  6.47it/s]Capturing CUDA graphs (PIECEWISE):  94%|█████████▍| 48/51 [00:37<00:00,  6.97it/s]Capturing CUDA graphs (PIECEWISE):  96%|█████████▌| 49/51 [00:37<00:00,  7.35it/s]Capturing CUDA graphs (PIECEWISE):  98%|█████████▊| 50/51 [00:37<00:00,  7.62it/s]Capturing CUDA graphs (PIECEWISE): 100%|██████████| 51/51 [00:37<00:00,  7.66it/s]Capturing CUDA graphs (PIECEWISE): 100%|██████████| 51/51 [00:37<00:00,  1.34it/s]
+(Worker_TP0 pid=658608) INFO 12-23 03:08:40 [model_runner.py:1163] Graph capturing finished in 39 secs, took 0.55 GiB
+(Worker_TP1 pid=658609) INFO 12-23 03:08:40 [model_runner.py:1163] Graph capturing finished in 39 secs, took 0.55 GiB
+(Worker_TP0 pid=658608) INFO 12-23 03:08:40 [gpu_worker.py:772] Available KV cache memory: 36.69 GiB
+(Worker_TP0 pid=658608) INFO 12-23 03:08:40 [gpu_worker.py:787] CUDA graph memory profiling is enabled (default since v0.21.0). The current --gpu-memory-utilization=0.8500 is equivalent to --gpu-memory-utilization=0.8434 without CUDA graph memory profiling. To maintain the same effective KV cache size as before, increase --gpu-memory-utilization to 0.8566. To disable, set VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=0.
+(Worker_TP1 pid=658609) INFO 12-23 03:08:41 [gpu_worker.py:787] CUDA graph memory profiling is enabled (default since v0.21.0). The current --gpu-memory-utilization=0.8500 is equivalent to --gpu-memory-utilization=0.8434 without CUDA graph memory profiling. To maintain the same effective KV cache size as before, increase --gpu-memory-utilization to 0.8566. To disable, set VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=0.
+(EngineCore pid=657625) INFO 12-23 03:08:41 [kv_cache_utils.py:1147] GPU KV cache size: 300,560 tokens, Maximum concurrency for 32,768 tokens per request: 9.17x
+(Worker_TP1 pid=658609) INFO 12-23 03:08:41 [factory.py:62] Creating v1 connector with name: KVShrinkConnector and engine_id: f2c59809-70c7-48e4-aa4b-ff05bfff1c61
+(Worker_TP0 pid=658608) INFO 12-23 03:08:41 [factory.py:62] Creating v1 connector with name: KVShrinkConnector and engine_id: f2c59809-70c7-48e4-aa4b-ff05bfff1c61
+(Worker_TP1 pid=658609) WARNING 12-23 03:08:41 [base.py:220] Initializing KVConnectorBase_V1. This API is experimental and subject to change in the future as we iterate the design.
+(Worker_TP0 pid=658608) WARNING 12-23 03:08:41 [base.py:220] Initializing KVConnectorBase_V1. This API is experimental and subject to change in the future as we iterate the design.
+INFO 12-23 03:08:41,119 [kvshrink_connector.py:229] KVShrinkConnector(WORKER): block_size=16, has_mamba=False, mamba_cache_mode='none', prefix caching=False
+INFO 12-23 03:08:41,119 [kvshrink_connector.py:229] KVShrinkConnector(WORKER): block_size=16, has_mamba=False, mamba_cache_mode='none', prefix caching=False
+WARNING 12-23 03:08:41,119 [kvshrink_connector.py:251] Dense model: reading DP size from the DP_SIZE env var (1) because vLLM resets data_parallel_size to 1 for dense models.
+WARNING 12-23 03:08:41,119 [kvshrink_connector.py:251] Dense model: reading DP size from the DP_SIZE env var (1) because vLLM resets data_parallel_size to 1 for dense models.
+WARNING 12-23 03:08:41,119 [async_load_config.py:297] Ignoring KVSHRINK_VLLM_KV_ASYNC_LOAD_* because KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET=32768 enables token_budget_capped mode
+WARNING 12-23 03:08:41,119 [async_load_config.py:297] Ignoring KVSHRINK_VLLM_KV_ASYNC_LOAD_* because KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET=32768 enables token_budget_capped mode
+INFO 12-23 03:08:41,119 [kvshrink_connector.py:428] Bound rank 1: IAXL_CPU_OMP_THREADS_BIND=96-127
+INFO 12-23 03:08:41,119 [kvshrink_connector.py:428] Bound rank 0: IAXL_CPU_OMP_THREADS_BIND=64-95
+INFO 12-23 03:08:41,119 [affinity.py:42] Bound rank 1 to CPUs [96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127]
+INFO 12-23 03:08:41,119 [affinity.py:42] Bound rank 0 to CPUs [64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95]
+INFO 12-23 03:08:41,119 [affinity.py:58] Bound rank 1: IAXL_DSA_WQS=wq10.0
+INFO 12-23 03:08:41,119 [affinity.py:58] Bound rank 0: IAXL_DSA_WQS=wq8.0
+INFO 12-23 03:08:41,126 [kvshrink_connector.py:1094] KVShrinkConnector: 0 of 64 registered layers have no per-layer hook
+INFO 12-23 03:08:41,126 [kvshrink_connector.py:1094] KVShrinkConnector: 0 of 64 registered layers have no per-layer hook
+INFO 12-23 03:08:41,126 [kvshrink_connector.py:1150] KVShrinkConnector: 0 of 64 registered layers are mamba state
+INFO 12-23 03:08:41,127 [kvshrink_connector.py:1150] KVShrinkConnector: 0 of 64 registered layers are mamba state
+INFO 12-23 03:08:41,127 [flow.py:80] Cache size 100 GB
+INFO 12-23 03:08:41,127 [flow.py:80] Cache size 100 GB
+INFO 12-23 03:08:41,129 [flow.py:88] C++ Record initialized at /_data/gpu34_hysteresis_cache/raw/Qwen3-32B_rank1/chunks.db
+INFO 12-23 03:08:41,129 [flow.py:88] C++ Record initialized at /_data/gpu34_hysteresis_cache/raw/Qwen3-32B_rank0/chunks.db
+INFO 12-23 03:08:41,129 [flow.py:100] Using accelerator: cuda
+INFO 12-23 03:08:41,129 [flow.py:100] Using accelerator: cuda
+INFO 12-23 03:08:58,617 [flow.py:185] StagingPool: 1048576 slots x 16384 B, 1048576 available in 1 ranges (largest 1048576), alloc/release=0/0, 16384 MB
+INFO 12-23 03:08:58,617 [flow.py:131] Initialized: persist_dir=Qwen3-32B_rank1, cache_size_gb=100.00, compression=False
+INFO 12-23 03:08:58,617 [kvstore.py:129] KVStore initialized successfully: model_name=Qwen3-32B, rank=1, has_only_mode=False, num_layers=64, block_shape=(16384,), pool_size_gb=100.00, persist_dir=Qwen3-32B_rank1
+INFO 12-23 03:08:58,618 [api.py:61] Worker server started on port 18871 (rank 1)
+INFO 12-23 03:08:58,618 [kvshrink_connector.py:1169] Registered 64 KV cache layers (0 mamba) with shape [18785, 16384]
+INFO 12-23 03:08:58,636 [flow.py:185] StagingPool: 1048576 slots x 16384 B, 1048576 available in 1 ranges (largest 1048576), alloc/release=0/0, 16384 MB
+INFO 12-23 03:08:58,639 [flow.py:131] Initialized: persist_dir=Qwen3-32B_rank0, cache_size_gb=100.00, compression=False
+INFO 12-23 03:08:58,639 [kvstore.py:129] KVStore initialized successfully: model_name=Qwen3-32B, rank=0, has_only_mode=False, num_layers=64, block_shape=(16384,), pool_size_gb=100.00, persist_dir=Qwen3-32B_rank0
+INFO 12-23 03:08:58,639 [api.py:61] Worker server started on port 18870 (rank 0)
+INFO 12-23 03:08:58,639 [kvshrink_connector.py:1169] Registered 64 KV cache layers (0 mamba) with shape [18785, 16384]
+(Worker_TP0 pid=658608) INFO 12-23 03:08:58 [kernel_warmup.py:179] JIT kernel warmup starting.
+(Worker_TP0 pid=658608) INFO 12-23 03:08:58 [kernel_warmup.py:192] JIT kernel warmup finished in 0.00s.
+(Worker_TP1 pid=658609) INFO 12-23 03:08:58 [kernel_warmup.py:179] JIT kernel warmup starting.
+(Worker_TP1 pid=658609) INFO 12-23 03:08:58 [kernel_warmup.py:192] JIT kernel warmup finished in 0.00s.
+(Worker_TP0 pid=658608) INFO 12-23 03:08:58 [flashinfer_autotune_cache.py:106] Using legacy FlashInfer autotune cache synchronization for multi-rank deployments until FlashInfer coordinates cache hits.
+(Worker_TP0 pid=658608) INFO 12-23 03:08:58 [kernel.py:480] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'])
+(Worker_TP1 pid=658609) INFO 12-23 03:08:58 [kernel.py:480] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'])
+(Worker_TP0 pid=658608) INFO 12-23 03:08:58 [kernel_warmup.py:496] Using FlashInfer autotune cache file: /root/.cache/vllm/flashinfer_autotune_cache/0.7.2.post1/120f/805004138e4bf413bacbf23b72fe262ef9667b7986879b23a8b71496138fed20/autotune_configs_dp0_rank0.json. Pass --disable-flashinfer-autotune to skip autotuning.
+2026-12-23 03:08:58,706 - INFO - autotuner.py:1048 - flashinfer.jit: [Autotuner]: Autotuning process starts ...
+2026-12-23 03:08:58,706 - INFO - autotuner.py:1048 - flashinfer.jit: [Autotuner]: Autotuning process starts ...
+(Worker_TP1 pid=658609) INFO 12-23 03:08:58 [kernel_warmup.py:371] Running FlashInfer autotune with 8192 tokens and token buckets (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 768, 1024, 1280, 1536, 1792, 2048, 2560, 3072, 3584, 4096, 8192).
+(Worker_TP0 pid=658608) INFO 12-23 03:08:58 [kernel_warmup.py:371] Running FlashInfer autotune with 8192 tokens and token buckets (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 768, 1024, 1280, 1536, 1792, 2048, 2560, 3072, 3584, 4096, 8192).
+2026-12-23 03:09:32,860 - INFO - autotuner.py:1071 - flashinfer.jit: [Autotuner]: Autotuning process ends
+2026-12-23 03:09:33,887 - INFO - autotuner.py:1071 - flashinfer.jit: [Autotuner]: Autotuning process ends
+Capturing CUDA graphs (PIECEWISE):   0%|          | 0/51 [00:00<?, ?it/s]Capturing CUDA graphs (PIECEWISE):   2%|▏         | 1/51 [00:00<00:23,  2.15it/s]Capturing CUDA graphs (PIECEWISE):   4%|▍         | 2/51 [00:00<00:15,  3.19it/s]Capturing CUDA graphs (PIECEWISE):   6%|▌         | 3/51 [00:00<00:12,  3.76it/s]Capturing CUDA graphs (PIECEWISE):   8%|▊         | 4/51 [00:01<00:11,  4.11it/s]Capturing CUDA graphs (PIECEWISE):  10%|▉         | 5/51 [00:01<00:10,  4.47it/s]Capturing CUDA graphs (PIECEWISE):  12%|█▏        | 6/51 [00:01<00:09,  4.64it/s]Capturing CUDA graphs (PIECEWISE):  14%|█▎        | 7/51 [00:01<00:11,  3.91it/s]Capturing CUDA graphs (PIECEWISE):  16%|█▌        | 8/51 [00:02<00:10,  4.25it/s]Capturing CUDA graphs (PIECEWISE):  18%|█▊        | 9/51 [00:02<00:09,  4.59it/s]Capturing CUDA graphs (PIECEWISE):  20%|█▉        | 10/51 [00:02<00:08,  4.86it/s]Capturing CUDA graphs (PIECEWISE):  22%|██▏       | 11/51 [00:02<00:07,  5.06it/s]Capturing CUDA graphs (PIECEWISE):  24%|██▎       | 12/51 [00:02<00:07,  5.22it/s]Capturing CUDA graphs (PIECEWISE):  25%|██▌       | 13/51 [00:03<00:09,  3.91it/s]Capturing CUDA graphs (PIECEWISE):  27%|██▋       | 14/51 [00:03<00:08,  4.41it/s]Capturing CUDA graphs (PIECEWISE):  29%|██▉       | 15/51 [00:03<00:07,  4.84it/s]Capturing CUDA graphs (PIECEWISE):  31%|███▏      | 16/51 [00:03<00:06,  5.19it/s]Capturing CUDA graphs (PIECEWISE):  33%|███▎      | 17/51 [00:03<00:06,  5.59it/s]Capturing CUDA graphs (PIECEWISE):  35%|███▌      | 18/51 [00:03<00:05,  5.91it/s]Capturing CUDA graphs (PIECEWISE):  37%|███▋      | 19/51 [00:04<00:05,  6.16it/s]Capturing CUDA graphs (PIECEWISE):  39%|███▉      | 20/51 [00:04<00:07,  4.34it/s]Capturing CUDA graphs (PIECEWISE):  41%|████      | 21/51 [00:04<00:06,  4.83it/s]Capturing CUDA graphs (PIECEWISE):  43%|████▎     | 22/51 [00:04<00:05,  5.29it/s]Capturing CUDA graphs (PIECEWISE):  45%|████▌     | 23/51 [00:04<00:04,  5.68it/s]Capturing CUDA graphs (PIECEWISE):  47%|████▋     | 24/51 [00:05<00:04,  5.97it/s]Capturing CUDA graphs (PIECEWISE):  49%|████▉     | 25/51 [00:05<00:04,  6.33it/s]Capturing CUDA graphs (PIECEWISE):  51%|█████     | 26/51 [00:05<00:03,  6.63it/s]Capturing CUDA graphs (PIECEWISE):  53%|█████▎    | 27/51 [00:05<00:03,  6.85it/s]Capturing CUDA graphs (PIECEWISE):  55%|█████▍    | 28/51 [00:05<00:05,  4.55it/s]Capturing CUDA graphs (PIECEWISE):  57%|█████▋    | 29/51 [00:05<00:04,  5.14it/s]Capturing CUDA graphs (PIECEWISE):  59%|█████▉    | 30/51 [00:06<00:03,  5.66it/s]Capturing CUDA graphs (PIECEWISE):  61%|██████    | 31/51 [00:06<00:03,  6.06it/s]Capturing CUDA graphs (PIECEWISE):  63%|██████▎   | 32/51 [00:06<00:02,  6.36it/s]Capturing CUDA graphs (PIECEWISE):  65%|██████▍   | 33/51 [00:06<00:02,  6.58it/s]Capturing CUDA graphs (PIECEWISE):  67%|██████▋   | 34/51 [00:06<00:02,  7.01it/s]Capturing CUDA graphs (PIECEWISE):  69%|██████▊   | 35/51 [00:06<00:02,  7.32it/s]Capturing CUDA graphs (PIECEWISE):  71%|███████   | 36/51 [00:06<00:02,  6.60it/s]Capturing CUDA graphs (PIECEWISE):  73%|███████▎  | 37/51 [00:07<00:02,  5.17it/s]Capturing CUDA graphs (PIECEWISE):  75%|███████▍  | 38/51 [00:07<00:02,  5.80it/s]Capturing CUDA graphs (PIECEWISE):  76%|███████▋  | 39/51 [00:07<00:01,  6.34it/s]Capturing CUDA graphs (PIECEWISE):  78%|███████▊  | 40/51 [00:07<00:01,  6.79it/s]Capturing CUDA graphs (PIECEWISE):  80%|████████  | 41/51 [00:07<00:01,  7.21it/s]Capturing CUDA graphs (PIECEWISE):  82%|████████▏ | 42/51 [00:07<00:01,  7.52it/s]Capturing CUDA graphs (PIECEWISE):  84%|████████▍ | 43/51 [00:07<00:01,  7.76it/s]Capturing CUDA graphs (PIECEWISE):  86%|████████▋ | 44/51 [00:08<00:00,  7.91it/s]Capturing CUDA graphs (PIECEWISE):  88%|████████▊ | 45/51 [00:08<00:00,  7.97it/s]Capturing CUDA graphs (PIECEWISE):  90%|█████████ | 46/51 [00:08<00:00,  5.12it/s]Capturing CUDA graphs (PIECEWISE):  92%|█████████▏| 47/51 [00:08<00:00,  5.80it/s]Capturing CUDA graphs (PIECEWISE):  94%|█████████▍| 48/51 [00:08<00:00,  6.37it/s]Capturing CUDA graphs (PIECEWISE):  96%|█████████▌| 49/51 [00:08<00:00,  6.87it/s]Capturing CUDA graphs (PIECEWISE):  98%|█████████▊| 50/51 [00:09<00:00,  7.25it/s]Capturing CUDA graphs (PIECEWISE): 100%|██████████| 51/51 [00:09<00:00,  7.60it/s]Capturing CUDA graphs (PIECEWISE): 100%|██████████| 51/51 [00:09<00:00,  5.57it/s]
+(Worker_TP0 pid=658608) INFO 12-23 03:09:47 [model_runner.py:1163] Graph capturing finished in 10 secs, took 0.13 GiB
+(Worker_TP0 pid=658608) INFO 12-23 03:09:47 [gpu_worker.py:1003] CUDA graph pool memory: 0.13 GiB (actual), 0.55 GiB (estimated), difference: 0.42 GiB (320.9%).
+(Worker_TP0 pid=658608) INFO 12-23 03:09:47 [gpu_worker.py:1066] Free memory on device (82.06/83.05 GiB) on startup. Desired GPU memory utilization is (0.85, 70.59 GiB). Actual usage is 31.23 GiB for consumed memory (weights + non-torch), 2.67 GiB for peak activation, and 0.13 GiB for CUDAGraph memory. Replace gpu_memory_utilization config with `--kv-cache-memory=39099052135` (36.41 GiB) to fit into requested memory, or `--kv-cache-memory=51411503616` (47.88 GiB) to fully utilize gpu memory. Current kv cache memory in use is 36.69 GiB.
+(Worker_TP1 pid=658609) INFO 12-23 03:09:47 [model_runner.py:1163] Graph capturing finished in 10 secs, took 0.13 GiB
+(Worker_TP1 pid=658609) INFO 12-23 03:09:47 [gpu_worker.py:1003] CUDA graph pool memory: 0.13 GiB (actual), 0.55 GiB (estimated), difference: 0.42 GiB (320.9%).
+(Worker_TP1 pid=658609) INFO 12-23 03:09:47 [gpu_worker.py:1066] Free memory on device (82.06/83.05 GiB) on startup. Desired GPU memory utilization is (0.85, 70.59 GiB). Actual usage is 31.23 GiB for consumed memory (weights + non-torch), 2.67 GiB for peak activation, and 0.13 GiB for CUDAGraph memory. Replace gpu_memory_utilization config with `--kv-cache-memory=39099052135` (36.41 GiB) to fit into requested memory, or `--kv-cache-memory=51411503616` (47.88 GiB) to fully utilize gpu memory. Current kv cache memory in use is 36.69 GiB.
+(Worker_TP0 pid=658608) INFO 12-23 03:09:47 [jit_monitor.py:84] Kernel JIT monitor activated; monitored JIT compilations during inference will use mode=warn.
+(Worker_TP1 pid=658609) INFO 12-23 03:09:47 [jit_monitor.py:84] Kernel JIT monitor activated; monitored JIT compilations during inference will use mode=warn.
+(EngineCore pid=657625) INFO 12-23 03:09:48 [core.py:405] init engine (profile, create kv cache, warmup model) took 138.76 s (compilation: 25.59 s)
+(EngineCore pid=657625) INFO 12-23 03:09:49 [factory.py:62] Creating v1 connector with name: KVShrinkConnector and engine_id: f2c59809-70c7-48e4-aa4b-ff05bfff1c61
+(EngineCore pid=657625) WARNING 12-23 03:09:49 [base.py:220] Initializing KVConnectorBase_V1. This API is experimental and subject to change in the future as we iterate the design.
+INFO 12-23 03:09:49,080 [kvshrink_connector.py:229] KVShrinkConnector(SCHEDULER): block_size=16, has_mamba=False, mamba_cache_mode='none', prefix caching=False
+WARNING 12-23 03:09:49,080 [kvshrink_connector.py:251] Dense model: reading DP size from the DP_SIZE env var (1) because vLLM resets data_parallel_size to 1 for dense models.
+WARNING 12-23 03:09:49,080 [async_load_config.py:297] Ignoring KVSHRINK_VLLM_KV_ASYNC_LOAD_* because KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET=32768 enables token_budget_capped mode
+INFO 12-23 03:09:49,081 [flow.py:88] C++ Record initialized at /_data/gpu34_hysteresis_cache/raw/Qwen3-32B_rank0/chunks.db
+INFO 12-23 03:09:49,081 [flow.py:91] Initialized in has-only mode: persist_dir=Qwen3-32B_rank0
+INFO 12-23 03:09:49,081 [kvstore.py:129] KVStore initialized successfully: model_name=Qwen3-32B, rank=0, has_only_mode=True, num_layers=64, block_shape=None, pool_size_gb=0.00, persist_dir=Qwen3-32B_rank0
+INFO 12-23 03:09:49,082 [api.py:49] Controller server started on port 18770 (workers: 2, base_port: 18870)
+(EngineCore pid=657625) INFO 12-23 03:09:49 [kernel.py:480] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'])
+(APIServer pid=656148) INFO 12-23 03:09:49 [entry.py:135] Supported tasks: ['generate']
+(APIServer pid=656148) INFO 12-23 03:09:49 [factories.py:105] Scale-out endpoints are disabled. Restart vllm serve with --enable-scale-out to enable them.
+(APIServer pid=656148) INFO 12-23 03:09:49 [hf.py:736] Detected the chat template content format to be 'string'. You can set `--chat-template-content-format` to override this.
+(APIServer pid=656148) WARNING 12-23 03:09:49 [model.py:1907] Default vLLM sampling parameters have been overridden by the model's `generation_config.json`: `{'temperature': 0.6, 'top_k': 20, 'top_p': 0.95}`. If this is not intended, please relaunch vLLM instance with `--generation-config vllm`.
+(APIServer pid=656148) INFO 12-23 03:09:49 [entry.py:139] Starting vLLM server on http://0.0.0.0:8184
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:188] Available routes are:
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /openapi.json, Methods: GET, HEAD
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /docs, Methods: GET, HEAD
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /docs/oauth2-redirect, Methods: GET, HEAD
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /redoc, Methods: GET, HEAD
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /load, Methods: GET
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /version, Methods: GET
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /kv_event_sources, Methods: GET
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /health, Methods: GET
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /metrics, Methods: GET
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /tokenize, Methods: POST
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /detokenize, Methods: POST
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /v1/models, Methods: GET
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /v1/systemone, Methods: POST
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /v1/decisions, Methods: POST
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /ping, Methods: GET
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /ping, Methods: POST
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /invocations, Methods: POST
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /v1/chat/completions, Methods: POST
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /v1/chat/completions/batch, Methods: POST
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /v1/responses, Methods: POST
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /v1/responses/{response_id}, Methods: GET
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /v1/responses/{response_id}/cancel, Methods: POST
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /v1/completions, Methods: POST
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /v1/messages, Methods: POST
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /v1/messages/count_tokens, Methods: POST
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /generative_scoring, Methods: POST
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /scale_elastic_ep, Methods: POST
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /is_scaling_elastic_ep, Methods: POST
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /v1/chat/completions/render, Methods: POST
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /v1/messages/render, Methods: POST
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /v1/completions/render, Methods: POST
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /v1/responses/render, Methods: POST
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /v1/chat/completions/derender, Methods: POST
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /v1/completions/derender, Methods: POST
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /inference/v1/generate, Methods: POST
+(APIServer pid=656148) INFO 12-23 03:09:49 [launcher.py:197] Route: /inference/v1/abort_requests, Methods: POST
+INFO:     Started server process [656148]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     127.0.0.1:46538 - "GET /v1/models HTTP/1.1" 200 OK
+INFO 12-23 03:09:54,782 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-844b1e7d68305b06-0-bf2a0dd9, externally-cached tokens: 0, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:09:54,788 [flow.py:162] CUDA/XPU streams created (lazy init, device=cuda)
+INFO 12-23 03:09:54,788 [flow.py:162] CUDA/XPU streams created (lazy init, device=cuda)
+[kv_xfer] copy_chunks_batch: page size = 32.00 KB, chunks = 342
+[kv_xfer] copy_chunks_batch: page size = 32.00 KB, chunks = 342
+dsa_init: mapped 1 WQ(s) from $IAXL_DSA_WQS (first wq8.0), max_transfer_size=2147483648, max_batch_size=1024
+[kv_xfer] copy_chunks_batch D2H: using Intel DSA backend
+[iaxl] config: qat_zip=OFF iaa_zip=OFF cpu_zip=OFF qat_instances=0 iaa_instances=0 iaa_zip_ratio=0 cpu_zip_threads=0 omp_threads=4 use_omp=ON cpus=256 compression=OFF zip_level=1 data_shuffle=ON exponent_only=ON lossy_trunc=0 dsa_gd=ON profile=disabled
+[kv_zip] block_size=32768 B segment_size=32768 B segments=1
+dsa_init: mapped 1 WQ(s) from $IAXL_DSA_WQS (first wq10.0), max_transfer_size=2147483648, max_batch_size=1024
+[kv_xfer] copy_chunks_batch D2H: using Intel DSA backend
+[iaxl] config: qat_zip=OFF iaa_zip=OFF cpu_zip=OFF qat_instances=0 iaa_instances=0 iaa_zip_ratio=0 cpu_zip_threads=0 omp_threads=4 use_omp=ON cpus=256 compression=OFF zip_level=1 data_shuffle=ON exponent_only=ON lossy_trunc=0 dsa_gd=ON profile=disabled
+[kv_zip] block_size=32768 B segment_size=32768 B segments=1
+INFO 12-23 03:09:59,099 [kvstore.py:445] [monitor][rank0] | mem pool 0.67/100.00G (1%) 342 grp | zip/raw 0.67/0.67G (1.00) | evict on/0 | host mem 162.3/1511.5G
+(APIServer pid=656148) INFO 12-23 03:10:00 [loggers.py:335] Engine 000: Avg prompt throughput: 507.6 tokens/s, Avg generation throughput: 0.1 tokens/s, Running: 1 reqs, Waiting: 0 reqs, GPU KV cache usage: 1.8%, External prefix cache hit rate: 0.0%
+INFO 12-23 03:10:09,101 [kvstore.py:445] [monitor][rank0] | mem pool 0.67/100.00G (1%) 342 grp | zip/raw 0.67/0.67G (1.00) | evict on/0 | host mem 160.5/1511.5G
+(APIServer pid=656148) INFO 12-23 03:10:10 [loggers.py:335] Engine 000: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput: 0.0 tokens/s, Running: 1 reqs, Waiting: 0 reqs, GPU KV cache usage: 1.8%, External prefix cache hit rate: 0.0%
+INFO 12-23 03:10:19,103 [kvstore.py:445] [monitor][rank0] | mem pool 0.67/100.00G (1%) 342 grp | zip/raw 0.67/0.67G (1.00) | evict on/0 | host mem 160.5/1511.5G
+INFO 12-23 03:10:29,105 [kvstore.py:445] [monitor][rank0] | mem pool 0.67/100.00G (1%) 342 grp | zip/raw 0.67/0.67G (1.00) | evict on/0 | host mem 160.7/1511.5G
+INFO 12-23 03:10:39,107 [kvstore.py:445] [monitor][rank0] | mem pool 0.67/100.00G (1%) 342 grp | zip/raw 0.67/0.67G (1.00) | evict on/0 | host mem 163.2/1511.5G
+INFO 12-23 03:10:49,109 [kvstore.py:445] [monitor][rank0] | mem pool 0.67/100.00G (1%) 342 grp | zip/raw 0.67/0.67G (1.00) | evict on/0 | host mem 154.0/1511.5G
+INFO:     127.0.0.1:46554 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:10:59,110 [kvstore.py:445] [monitor][rank0] | mem pool 0.67/100.00G (1%) 342 grp | zip/raw 0.67/0.67G (1.00) | evict on/0 | host mem 153.9/1511.5G
+INFO 12-23 03:10:59,840 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-ad6ea569dc267007-0-b7735270, externally-cached tokens: 5472, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+[kv_xfer] copy_chunks_batch H2D: using Intel DSA backend
+[kv_xfer] copy_chunks_batch H2D: using Intel DSA backend
+(APIServer pid=656148) INFO 12-23 03:11:00 [loggers.py:335] Engine 000: Avg prompt throughput: 0.3 tokens/s, Avg generation throughput: 7.1 tokens/s, Running: 1 reqs, Waiting: 0 reqs, GPU KV cache usage: 1.8%, External prefix cache hit rate: 50.0%
+INFO:     127.0.0.1:45444 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:09,112 [kvstore.py:445] [monitor][rank0] | mem pool 0.67/100.00G (1%) 342 grp | zip/raw 0.67/0.67G (1.00) | evict on/0 | host mem 135.3/1511.5G
+(APIServer pid=656148) INFO 12-23 03:11:10 [loggers.py:335] Engine 000: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput: 5.6 tokens/s, Running: 0 reqs, Waiting: 0 reqs, GPU KV cache usage: 0.0%, External prefix cache hit rate: 50.0%
+INFO:     127.0.0.1:43804 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     127.0.0.1:43820 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     127.0.0.1:43820 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     127.0.0.1:43820 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:12,029 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-f992024f-0-0-a55b4bd3, externally-cached tokens: 0, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:43822 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:43838 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:43854 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:43858 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:43866 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:43882 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:43890 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:43894 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:43906 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:43908 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:43910 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:14,151 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-f992024f-1-0-bfab30d0, externally-cached tokens: 15984, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:11:14,154 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-f992024f-2-0-84cfa052, externally-cached tokens: 15984, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:11:14,156 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-f992024f-4-0-811fcd00, externally-cached tokens: 15984, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:11:14,158 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-f992024f-3-0-9a47d684, externally-cached tokens: 15984, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:11:14,159 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-f992024f-5-0-8684ec2b, externally-cached tokens: 15984, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:11:14,161 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-f992024f-6-0-9017a7ee, externally-cached tokens: 15984, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:2
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:3
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:4
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:5
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:6
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:7
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:8
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:9
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:10
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:11
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:12
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:13
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:14
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:15
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:16
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:17
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:18
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:19
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:20
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:21
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:22
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:23
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:24
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:25
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:26
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:27
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:28
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:29
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:30
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:31
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:32
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:33
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:34
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:35
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:36
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:37
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:2
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:3
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:4
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:5
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:6
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:7
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:8
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:9
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:10
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:11
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:12
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:13
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:14
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:15
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:16
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:17
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:18
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:19
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:20
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:21
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:22
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:23
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:24
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:25
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:26
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:27
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:28
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:29
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:30
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:31
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:32
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:33
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:34
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:35
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:36
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:37
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:38
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:39
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:40
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:41
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:42
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:43
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:44
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:45
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:46
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:47
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:48
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:49
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:50
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:51
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:52
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:53
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:54
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:55
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:56
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:57
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:58
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:59
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:60
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:61
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:62
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:63
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:2
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:3
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:4
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:5
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:6
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:7
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:8
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:9
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:10
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:11
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:38
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:39
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:40
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:41
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:42
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:43
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:44
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:45
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:46
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:47
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:48
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:49
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:50
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:51
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:52
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:53
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:54
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:55
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:56
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:57
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:58
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:59
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:60
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:61
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:62
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:63
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:2
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:3
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:4
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:5
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:6
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:7
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:8
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:9
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:10
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:11
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:12
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:13
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:14
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:15
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:16
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:17
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:18
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:19
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:20
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:21
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:22
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:23
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:24
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:25
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:26
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:27
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:28
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:29
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:30
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:31
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:32
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:33
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:34
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:35
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:36
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:37
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:38
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:39
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:40
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:41
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:42
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:43
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:44
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:45
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:46
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:12
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:13
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:14
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:15
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:16
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:17
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:18
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:19
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:20
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:21
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:22
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:23
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:24
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:25
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:26
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:27
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:28
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:29
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:30
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:31
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:32
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:33
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:34
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:35
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:36
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:37
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:38
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:39
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:40
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:41
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:42
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:43
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:44
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:45
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:46
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:47
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:48
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:49
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:50
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:51
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:52
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:53
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:54
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:55
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:56
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:57
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:58
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:59
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:60
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:61
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:62
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:63
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:2
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:3
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:4
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:5
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:6
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:7
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:8
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:9
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:10
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:11
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:12
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:13
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:14
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:15
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:16
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:17
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:18
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:19
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:20
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:47
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:48
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:49
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:50
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:51
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:52
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:53
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:54
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:55
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:56
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:57
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:58
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:59
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:60
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:61
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:62
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:63
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:2
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:3
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:4
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:5
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:6
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:7
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:8
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:9
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:10
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:11
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:12
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:13
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:14
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:15
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:16
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:17
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:18
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:19
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:20
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:21
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:22
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:23
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:24
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:25
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:26
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:27
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:28
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:29
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:30
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:31
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:32
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:33
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:34
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:35
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:36
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:37
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:38
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:39
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:40
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:41
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:42
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:43
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:44
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:45
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:46
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:47
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:48
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:49
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:50
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:51
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:52
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:53
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:54
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:55
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:56
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa89476a376:21
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:22
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:23
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:24
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:25
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:26
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:27
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:28
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:29
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:30
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:31
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:32
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:33
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:34
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:35
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:36
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:37
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:38
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:39
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:40
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:41
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:42
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:43
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:44
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:45
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:46
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:47
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:48
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:49
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:50
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:51
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:52
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:53
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:54
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:55
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:56
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa89476INFO 12-23 03:11:17,191 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-f992024f-7-0-8f68a469, externally-cached tokens: 15984, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:11:17,322 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-f992024f-8-0-9113b01e, externally-cached tokens: 15984, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:11:17,359 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-f992024f-9-0-8e7ab361, externally-cached tokens: 15984, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:11:17,438 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-f992024f-10-0-b2fff22a, externally-cached tokens: 15984, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:11:17,525 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-f992024f-11-0-b2260920, externally-cached tokens: 15984, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:11:19,115 [kvstore.py:445] [monitor][rank0] | mem pool 2.62/100.00G (3%) 1341 grp | zip/raw 2.62/2.62G (1.00) | evict on/0 | host mem 156.4/1511.5G
+(APIServer pid=656148) INFO 12-23 03:11:20 [loggers.py:335] Engine 000: Avg prompt throughput: 1617.5 tokens/s, Avg generation throughput: 56.4 tokens/s, Running: 12 reqs, Waiting: 0 reqs, GPU KV cache usage: 64.1%, External prefix cache hit rate: 89.3%
+INFO:     127.0.0.1:43820 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:20,356 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-f992024f-12-0-830d842c, externally-cached tokens: 15984, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:43822 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:20,403 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-f992024f-13-0-9073f587, externally-cached tokens: 15984, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:43838 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:20,513 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-f992024f-14-0-bf762957, externally-cached tokens: 15984, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:43854 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:21,057 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-f992024f-15-0-8a069af9, externally-cached tokens: 15984, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:43858 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:21,282 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-f992024f-16-0-89dd7c2f, externally-cached tokens: 15984, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:43866 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:21,331 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-f992024f-17-0-935a6741, externally-cached tokens: 15984, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:43882 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:21,442 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-f992024f-18-0-a6e4aeb1, externally-cached tokens: 15984, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:43890 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:21,553 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-f992024f-19-0-826d07df, externally-cached tokens: 15984, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:43894 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:21,663 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-f992024f-20-0-affca61d, externally-cached tokens: 15984, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:43906 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:21,771 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-f992024f-21-0-8ca1a6da, externally-cached tokens: 15984, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:43908 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:21,881 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-f992024f-22-0-8fd8aad7, externally-cached tokens: 15984, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:43910 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:21,991 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-f992024f-23-0-9bf9cc6c, externally-cached tokens: 15984, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:43820 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     127.0.0.1:43822 - "GET /metrics HTTP/1.1" 200 OK
+INFO 12-23 03:11:29,117 [kvstore.py:445] [monitor][rank0] | mem pool 2.62/100.00G (3%) 1341 grp | zip/raw 2.62/2.62G (1.00) | evict on/0 | host mem 156.0/1511.5G
+(APIServer pid=656148) INFO 12-23 03:11:30 [loggers.py:335] Engine 000: Avg prompt throughput: 19.2 tokens/s, Avg generation throughput: 97.2 tokens/s, Running: 0 reqs, Waiting: 0 reqs, GPU KV cache usage: 0.0%, External prefix cache hit rate: 94.5%
+INFO:     127.0.0.1:56092 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56098 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:39,077 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-b1eed8d46e90c92d-0-a4f8390f, externally-cached tokens: 0, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56102 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:39,120 [kvstore.py:445] [monitor][rank0] | mem pool 2.64/100.00G (3%) 1853 grp | zip/raw 2.64/2.63G (1.00) | evict on/0 | host mem 157.2/1511.5G
+INFO:     127.0.0.1:56110 - "POST /v1/completions HTTP/1.1" 200 OK
+(APIServer pid=656148) INFO 12-23 03:11:40 [loggers.py:335] Engine 000: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput: 0.0 tokens/s, Running: 0 reqs, Waiting: 0 reqs, GPU KV cache usage: 0.0%, External prefix cache hit rate: 94.5%
+INFO 12-23 03:11:41,200 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-ab99f7591f9cfa50-0-82c951d3, externally-cached tokens: 15984, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:11:41,202 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-b7bf960abd401e17-0-91942f0a, externally-cached tokens: 15984, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+7c48db54a376:57
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:58
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:59
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:60
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:61
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:62
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:63
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:2
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:3
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:4
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:5
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:6
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:7
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:8
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:9
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:10
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:11
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:12
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:13
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:14
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:15
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:16
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:1
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:2
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:3
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:4
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:5
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:6
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:7
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:8
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:9
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:10
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:11
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:12
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:13
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:14
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d57c48db54a376:57
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:58
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:59
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:60
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:61
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:62
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:63
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:2
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:3
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:4
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:5
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:6
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:7
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:8
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:9
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:10
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:11
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:12
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:13
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:14
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:15
+[KVClip] cache miss on unzip (will retry): kv:99571b4797ebfd178f0b5363589b4e43e4ea36b24163bfa894767c48db54a376:16
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:1
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:2
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:3
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:4
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:5
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:6
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:7
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:8
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:9
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:10
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:11
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:12
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:13
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:14
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:15
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:16
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:17
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:18
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:19
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:20
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:21
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:22
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:23
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:24
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:25
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:26
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:27
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:28
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:29
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:30
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:31
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:32
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:33
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:34
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:35
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:36
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:37
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:38
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:39
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:40
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:41
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:42
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:43
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:44
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:45
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:46
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:47
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:48
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:49
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:50
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b25a:15
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:16
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:17
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:18
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:19
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:20
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:21
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:22
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:23
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:24
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:25
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:26
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:27
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:28
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:29
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:30
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:31
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:32
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:33
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:34
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:35
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:36
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:37
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:38
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:39
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:40
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:41
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:42
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:43
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:44
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:45
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:46
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:47
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:48
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:49
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545b474946d525a:50
+[KVClip] cache miss on unzip (will retry): kv:ee8faa3ad0bd6be5c086a3d0a410e3374e5f72651df2e64b5545bINFO:     127.0.0.1:56098 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56102 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56110 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:46,201 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-1-0-bb016564, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56098 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56102 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56126 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56128 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56136 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:46,513 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-2-0-bf7f1cfd, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:11:46,515 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-0-0-96a8291a, externally-cached tokens: 15984, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:11:46,517 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-3-0-a9b3474e, externally-cached tokens: 15200, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:11:46,518 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-4-0-abb5299c, externally-cached tokens: 15200, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:11:46,520 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-5-0-b7bd8519, externally-cached tokens: 15200, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56146 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:46,544 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-6-0-b605cf0a, externally-cached tokens: 15200, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56148 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56162 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56166 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56174 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56176 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:46,937 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-7-0-9d75f211, externally-cached tokens: 15200, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:11:46,973 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-9-0-add0c312, externally-cached tokens: 15200, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:11:47,307 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-8-0-89f008a7, externally-cached tokens: 15200, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:11:47,644 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-10-0-8040cf5b, externally-cached tokens: 15200, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:11:47,988 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-11-0-8b6545db, externally-cached tokens: 15200, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:11:49,122 [kvstore.py:445] [monitor][rank0] | mem pool 5.35/100.00G (5%) 2781 grp | zip/raw 5.35/5.35G (1.00) | evict on/0 | host mem 163.2/1511.5G
+(APIServer pid=656148) INFO 12-23 03:11:50 [loggers.py:335] Engine 000: Avg prompt throughput: 2404.8 tokens/s, Avg generation throughput: 26.6 tokens/s, Running: 12 reqs, Waiting: 0 reqs, GPU KV cache usage: 63.9%, External prefix cache hit rate: 92.6%
+INFO:     127.0.0.1:56110 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:52,772 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-12-0-89ec59d2, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56098 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56102 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:53,200 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-13-0-88c9903c, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:11:53,202 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-14-0-b0a9df29, externally-cached tokens: 15184, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56126 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:54,020 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-15-0-a9ed32c0, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56128 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:54,066 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-16-0-aa3704b0, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56136 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56146 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:54,443 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-17-0-bc3eb72c, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:11:54,445 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-18-0-b481925f, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56148 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:54,820 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-19-0-9f40c9b2, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56162 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:55,481 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-20-0-9fadc1f8, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56166 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:55,862 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-21-0-85bac7a0, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56174 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:56,242 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-22-0-85cc4733, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56176 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:56,622 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-23-0-978f76d0, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:11:59,125 [kvstore.py:445] [monitor][rank0] | mem pool 6.78/100.00G (7%) 3468 grp | zip/raw 6.78/6.77G (1.00) | evict on/0 | host mem 167.2/1511.5G
+INFO:     127.0.0.1:56110 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:11:59,982 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-24-0-a65309a7, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56098 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56102 - "POST /v1/completions HTTP/1.1" 200 OK
+(APIServer pid=656148) INFO 12-23 03:12:00 [loggers.py:335] Engine 000: Avg prompt throughput: 1041.4 tokens/s, Avg generation throughput: 140.5 tokens/s, Running: 10 reqs, Waiting: 0 reqs, GPU KV cache usage: 64.1%, External prefix cache hit rate: 93.2%
+INFO 12-23 03:12:00,408 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-25-0-baed3fa4, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:12:00,410 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-26-0-a9a66e78, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56126 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:01,225 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-27-0-898e57d6, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56128 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:01,269 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-28-0-9bff515d, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56136 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56146 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56148 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:01,636 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-29-0-8888914e, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:12:01,638 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-30-0-9e4ab0a7, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:12:01,639 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-31-0-bdfe1136, externally-cached tokens: 15200, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56162 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:02,003 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-32-0-99879548, externally-cached tokens: 15200, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56166 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:02,656 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-33-0-9b7db757, externally-cached tokens: 15200, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56174 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:02,743 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-34-0-b68f3817, externally-cached tokens: 15200, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56176 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:03,396 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-35-0-81c77160, externally-cached tokens: 15200, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56110 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:07,026 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-36-0-afcbcc07, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56098 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56102 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:07,453 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-37-0-a7882e7e, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:12:07,455 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-38-0-94e89cb8, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56126 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:08,268 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-39-0-9f62cfa5, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56128 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56136 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56146 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:08,688 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-40-0-b3546482, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:12:08,690 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-41-0-bcfbc7b7, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:12:08,692 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-42-0-8d470a1a, externally-cached tokens: 15200, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56148 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56162 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:09,134 [kvstore.py:445] [monitor][rank0] | mem pool 8.43/100.00G (8%) 4350 grp | zip/raw 8.43/8.42G (1.00) | evict on/0 | host mem 172.3/1511.5G
+INFO 12-23 03:12:09,390 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-43-0-8f2a02d4, externally-cached tokens: 15200, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:12:09,392 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-44-0-b9c6a055, externally-cached tokens: 15200, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56166 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56174 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:09,848 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-45-0-8f94ba0d, externally-cached tokens: 15200, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:12:09,851 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-46-0-9a7058e9, externally-cached tokens: 15200, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+(APIServer pid=656148) INFO 12-23 03:12:10 [loggers.py:335] Engine 000: Avg prompt throughput: 1520.0 tokens/s, Avg generation throughput: 87.8 tokens/s, Running: 9 reqs, Waiting: 3 reqs, Deferred: 3 reqs, KV fetch: 0 waiting to start, 2 in progress, 1 completed waiting, GPU KV cache usage: 63.1%, External prefix cache hit rate: 93.7%
+INFO:     127.0.0.1:56176 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:10,643 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-47-0-ac8aeb0d, externally-cached tokens: 15200, locally-cached tokens: 0, async=True, selected_load_layers=-1, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56110 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:14,127 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-48-0-88914175, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56098 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56102 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:14,554 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-49-0-93a7dd50, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:12:14,556 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-50-0-8bfc67d7, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56126 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:15,375 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-51-0-84f04ebd, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56128 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56136 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:15,801 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-52-0-b7eb95a9, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:12:15,803 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-53-0-a7b12bcb, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56146 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:16,516 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-54-0-8ae11ead, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56148 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:16,949 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-55-0-88b53f3d, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56162 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:17,379 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-56-0-a3025746, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56166 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56174 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:17,805 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-57-0-9dfa5158, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:12:17,808 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-58-0-a9b3f4ba, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56176 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:18,522 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-59-0-a9886b03, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:12:19,136 [kvstore.py:445] [monitor][rank0] | mem pool 10.23/100.00G (10%) 5232 grp | zip/raw 10.23/10.22G (1.00) | evict on/0 | host mem 175.6/1511.5G
+(APIServer pid=656148) INFO 12-23 03:12:20 [loggers.py:335] Engine 000: Avg prompt throughput: 1359.9 tokens/s, Avg generation throughput: 110.7 tokens/s, Running: 12 reqs, Waiting: 0 reqs, GPU KV cache usage: 64.0%, External prefix cache hit rate: 93.9%
+INFO:     127.0.0.1:56110 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:21,297 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-60-0-b7e935af, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56098 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56102 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:21,723 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-61-0-a9d54f08, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:12:21,726 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-62-0-9d01e0ec, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56126 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:22,540 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-63-0-bc1d9af1, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56128 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56136 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:22,967 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-64-0-815bfc4e, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:12:22,969 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-65-0-8b4edc38, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56146 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:23,682 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-66-0-923c2a65, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56148 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:24,113 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-67-0-853a40d9, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56162 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:24,543 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-68-0-8f9bb036, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56166 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56174 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:24,970 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-69-0-b133837a, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO 12-23 03:12:24,972 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-70-0-a6756fb2, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56176 - "POST /v1/completions HTTP/1.1" 200 OK
+INFO 12-23 03:12:25,683 [kvshrink_connector.py:775] get_num_new_matched_tokens, req-cmpl-bench-391c7f26-71-0-a5e2c3cd, externally-cached tokens: 15200, locally-cached tokens: 0, async=False, selected_load_layers=0, async_load_layers=-1, shared_prefix_boundary=0
+INFO:     127.0.0.1:56110 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56098 - "GET /metrics HTTP/1.1" 200 OK
+INFO 12-23 03:12:29,138 [kvstore.py:445] [monitor][rank0] | mem pool 11.38/100.00G (11%) 5820 grp | zip/raw 11.38/11.37G (1.00) | evict on/0 | host mem 178.2/1511.5G
+(EngineCore pid=657625) INFO 12-23 03:12:29 [core.py:1525] [shutdown] EngineCore: trigger received signal=SIGTERM
+(APIServer pid=656148) INFO 12-23 03:12:29 [launcher.py:256] [shutdown] API server: shutdown triggered
+(APIServer pid=656148) INFO 12-23 03:12:29 [launcher.py:272] [shutdown] API server: stopping engine client mode=abort timeout=0s
+(EngineCore pid=657625) INFO 12-23 03:12:29 [core.py:1712] [shutdown] EngineCore: start mode=abort timeout=0s
+(EngineCore pid=657625) INFO 12-23 03:12:29 [core.py:1743] [shutdown] EngineCore: request processing complete; starting resource teardown
+(EngineCore pid=657625) INFO 12-23 03:12:29 [core.py:1573] [shutdown] EngineCore: exiting busy loop
+(EngineCore pid=657625) INFO 12-23 03:12:29 [multiproc_executor.py:580] [shutdown] Executor: waiting for worker exit count=2
+(Worker_TP0 pid=658608) INFO 12-23 03:12:29 [multiproc_executor.py:944] Parent process exited, terminating worker queues
+(APIServer pid=656148) INFO 12-23 03:12:29 [core_client.py:792] [shutdown] MPClient: start timeout=0s
+(APIServer pid=656148) INFO 12-23 03:12:29 [core_client.py:794] [shutdown] MPClient: stopping engine manager
+(APIServer pid=656148) INFO 12-23 03:12:29 [utils.py:628] [shutdown] Process manager: send sigterm to process EngineCore
+(APIServer pid=656148) WARNING 12-23 03:12:29 [utils.py:648] [shutdown] Process manager: force killing remaining processes count=1
+(APIServer pid=656148) WARNING 12-23 03:12:29 [utils.py:653] [shutdown] Process manager: force killing remaining process EngineCore pid 657625
+(APIServer pid=656148) WARNING 12-23 03:12:29 [system_utils.py:248] [shutdown] force killing sub process OMP-0 pid 658608
+(APIServer pid=656148) WARNING 12-23 03:12:29 [system_utils.py:248] [shutdown] force killing sub process OMP-0 pid 658609
+(APIServer pid=656148) INFO 12-23 03:12:29 [core_client.py:796] [shutdown] MPClient: engine manager stopped
+(APIServer pid=656148) INFO 12-23 03:12:29 [core_client.py:797] [shutdown] MPClient: cleaning up background resources
+(APIServer pid=656148) INFO 12-23 03:12:29 [core_client.py:799] [shutdown] MPClient: complete
+(APIServer pid=656148) INFO 12-23 03:12:29 [launcher.py:281] [shutdown] API server: engine client stopped
+(APIServer pid=656148) INFO 12-23 03:12:29 [launcher.py:284] [shutdown] API server: signalling HTTP server shutdown
+(APIServer pid=656148) INFO 12-23 03:12:29 [launcher.py:306] [shutdown] API server: shutting down FastAPI HTTP server
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+[iaxl] config: qat_zip=OFF iaa_zip=OFF cpu_zip=OFF qat_instances=0 iaa_instances=0 iaa_zip_ratio=0 cpu_zip_threads=0 omp_threads=4 use_omp=ON cpus=256 compression=OFF zip_level=1 data_shuffle=ON exponent_only=ON lossy_trunc=0 dsa_gd=ON profile=disabled
+/usr/lib/python3.12/multiprocessing/resource_tracker.py:254: UserWarning: resource_tracker: There appear to be 2 leaked semaphore objects to clean up at shutdown
+  warnings.warn('resource_tracker: There appear to be %d '
+/usr/lib/python3.12/multiprocessing/resource_tracker.py:254: UserWarning: resource_tracker: There appear to be 4 leaked shared_memory objects to clean up at shutdown
+  warnings.warn('resource_tracker: There appear to be %d '

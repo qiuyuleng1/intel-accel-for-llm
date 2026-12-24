@@ -1,0 +1,38 @@
+=== [STAGE 1/5] bash -n and py_compile ===
+=== [STAGE 2/5] pip install -e . --no-build-isolation ===
+Obtaining file:///home/pese/qiuyu/iaxl-dynamic-async
+  Checking if build backend supports build_editable: started
+  Checking if build backend supports build_editable: finished with status 'done'
+  Preparing editable metadata (pyproject.toml): started
+  Preparing editable metadata (pyproject.toml): finished with status 'done'
+Building wheels for collected packages: iaxl
+  Building editable for iaxl (pyproject.toml): started
+  Building editable for iaxl (pyproject.toml): finished with status 'done'
+  Created wheel for iaxl: filename=iaxl-1.6.0-0.editable-cp312-cp312-linux_x86_64.whl size=2949 sha256=8618fccfdb95329b4fc32d7d8e6898581afccd36ccb4bf3ec94b1b00afa714c8
+  Stored in directory: /tmp/pip-ephem-wheel-cache-7nzzm268/wheels/c7/0f/b7/f0fdbc6aa00ffa243db0c5e9987b2048c3decb2933e6f6d10c
+Successfully built iaxl
+Installing collected packages: iaxl
+Successfully installed iaxl-1.6.0
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+
+[notice] A new release of pip is available: 26.2.1 -> 26.3.1
+[notice] To update, run: python3.12 -m pip install --upgrade pip
+=== [STAGE 3/5] Phase 2 unit tests & iaxl_unittest ===
+dynamic_async_dev (unittest.loader._FailedTest.dynamic_async_dev) ... ERROR
+
+======================================================================
+ERROR: dynamic_async_dev (unittest.loader._FailedTest.dynamic_async_dev)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: dynamic_async_dev
+Traceback (most recent call last):
+  File "/usr/lib/python3.12/unittest/loader.py", line 137, in loadTestsFromName
+    module = __import__(module_name)
+             ^^^^^^^^^^^^^^^^^^^^^^^
+ModuleNotFoundError: No module named 'tests.dynamic_async_dev'
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)
+PHASE2_VERIFY_EXIT=1

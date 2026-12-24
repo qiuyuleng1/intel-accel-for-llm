@@ -1,0 +1,136 @@
+=== Building and installing iaxl editable ===
+Obtaining file:///home/pese/qiuyu/iaxl-dynamic-async
+  Checking if build backend supports build_editable: started
+  Checking if build backend supports build_editable: finished with status 'done'
+  Preparing editable metadata (pyproject.toml): started
+  Preparing editable metadata (pyproject.toml): finished with status 'done'
+Building wheels for collected packages: iaxl
+  Building editable for iaxl (pyproject.toml): started
+  Building editable for iaxl (pyproject.toml): finished with status 'done'
+  Created wheel for iaxl: filename=iaxl-1.6.0-0.editable-cp312-cp312-linux_x86_64.whl size=2949 sha256=43c9ec000daa35d2d64c23df02040a4d186c0e3041e27b2d25e6d66db3e80160
+  Stored in directory: /tmp/pip-ephem-wheel-cache-v5hhp_zr/wheels/c7/0f/b7/f0fdbc6aa00ffa243db0c5e9987b2048c3decb2933e6f6d10c
+Successfully built iaxl
+Installing collected packages: iaxl
+Successfully installed iaxl-1.6.0
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+
+[notice] A new release of pip is available: 26.2.1 -> 26.3
+[notice] To update, run: python3.12 -m pip install --upgrade pip
+=== Verifying patched vLLM scheduler ===
+PATCHED_SCHEDULER_VERIFIED
+=== Starting Step 1 Sweep ===
+===========================================================
+Step 1 Scheduler Prefill Batch / Load Budget Sweep
+  MODEL=/media/model-space/Qwen3-32B TP_SIZE=4 CUDA_VISIBLE_DEVICES=4,5,6,7
+  KVSHRINK_QAT_DEVICES=4|5|6|7 PORT=8180
+  CONFIGS=[sync_max_prefill_1 sync_unlimited dynamic_async_default sync_max_prefill_2 sync_max_prefill_4 sync_load_budget_64k sync_load_budget_128k]
+  INPUT_LEN=32000 OUTPUT_LEN=128 CONCURRENCIES=[1 8 16] HIT_RATES=[80 95 100]
+  NUM_PROMPTS_BY_CONCURRENCY=[1:8 8:32 16:48] NUM_WARMUPS=3
+  IAXL_DDR_POOL_TOTAL_SIZE_GB=160 IAXL_SCRATCH_POOL_SIZE_GB=16
+  IAXL_KV_COMPRESSION=1 IAXL_QAT_ZIP_ENABLE=1 IAXL_IAA_ZIP_ENABLE=0 IAXL_DSA_GD_ENABLE=1
+  RESULTS_DIR=tests/dynamic_async_dev/results/Qwen3-32B_tp4_step1_20261210_051658
+===========================================================
+kernel.numa_balancing = 0
+KVShrink CPU rank 0: GPU=4 PCI=00000000:B8:00.0 NUMA=1 CPUs=64-79
+KVShrink CPU rank 1: GPU=5 PCI=00000000:B9:00.0 NUMA=1 CPUs=80-95
+KVShrink CPU rank 2: GPU=6 PCI=00000000:C8:00.0 NUMA=1 CPUs=96-111
+KVShrink CPU rank 3: GPU=7 PCI=00000000:C9:00.0 NUMA=1 CPUs=112-127
+KVShrink GPU rank 0: index=4 pci=00000000:B8:00.0 numa=1
+KVShrink GPU rank 0: DSA=dsa8 WQ=wq8.0
+KVShrink GPU rank 1: index=5 pci=00000000:B9:00.0 numa=1
+KVShrink GPU rank 1: DSA=dsa10 WQ=wq10.0
+KVShrink GPU rank 2: index=6 pci=00000000:C8:00.0 numa=1
+KVShrink GPU rank 2: DSA=dsa12 WQ=wq12.0
+KVShrink GPU rank 3: index=7 pci=00000000:C9:00.0 numa=1
+KVShrink GPU rank 3: DSA=dsa14 WQ=wq14.0
+OpenMP configuration:
+  rank CPU counts=16,16,16,16
+  IAXL_QAT_INSTANCE_NUM=4
+  IAXL_IAA_INSTANCE_NUM=0
+  IAXL_CPU_ZIP_THREADS=0
+  IAXL_RESERVED_CPU_NUM=4
+  IAXL_OMP_THREAD_NUM=4
+  IAXL_USE_OMP=1
+[kv_xfer] copy_chunks_batch: contiguous block size = 4096.00 KB, blocks = 8
+[kv_xfer] copy_chunks_batch: contiguous block size = 4096.00 KB, blocks = 8
+[kv_xfer] copy_chunks_batch: contiguous block size = 4096.00 KB, blocks = 8
+[kv_xfer] copy_chunks_batch: contiguous block size = 4096.00 KB, blocks = 8
+dsa_init: mapped 1 WQ(s) from $IAXL_DSA_WQS (first wq12.0), max_transfer_size=2147483648, max_batch_size=1024
+[kv_xfer] copy_chunks_batch H2D: using Intel DSA backend
+dsa_init: mapped 1 WQ(s) from $IAXL_DSA_WQS (first wq14.0), max_transfer_size=2147483648, max_batch_size=1024
+[kv_xfer] copy_chunks_batch H2D: using Intel DSA backend
+dsa_init: mapped 1 WQ(s) from $IAXL_DSA_WQS (first wq10.0), max_transfer_size=2147483648, max_batch_size=1024
+[kv_xfer] copy_chunks_batch H2D: using Intel DSA backend
+dsa_init: mapped 1 WQ(s) from $IAXL_DSA_WQS (first wq8.0), max_transfer_size=2147483648, max_batch_size=1024
+[kv_xfer] copy_chunks_batch H2D: using Intel DSA backend
+[kv_xfer] copy_chunks_batch D2H: using Intel DSA backend
+[kv_xfer] copy_chunks_batch D2H: using Intel DSA backend
+[kv_xfer] copy_chunks_batch D2H: using Intel DSA backend
+[kv_xfer] copy_chunks_batch D2H: using Intel DSA backend
+[accel_auto_config] DSA crossover H2D 128 KB, D2H 128 KB (0 = DSA faster up to 4096 KB), 4 of 4 workers (socket 1), 2.9 s
+[iaxl] config: qat_zip=ON iaa_zip=OFF cpu_zip=OFF qat_instances=4 iaa_instances=0 iaa_zip_ratio=0 cpu_zip_threads=0 omp_threads=4 use_omp=ON cpus=256 compression=ON zip_level=1 data_shuffle=ON exponent_only=ON lossy_trunc=0 dsa_gd=ON profile=disabled
+[kv_zip] block_size=32768 B segment_size=32768 B segments=1
+[config] instances/device=4  src_cap=4194304 B  dst_cap=4194304 B  queue_depth=4  devices=4
+[discovery] found 16 QAT instance(s)
+  device[0]: PCIe bus=0x01  accel_id=0  NUMA=0
+  device[1]: PCIe bus=0x06  accel_id=1  NUMA=0
+  device[2]: PCIe bus=0x0b  accel_id=2  NUMA=0
+  device[3]: PCIe bus=0x10  accel_id=3  NUMA=0
+  device[4]: PCIe bus=0x81  accel_id=4  NUMA=1
+  device[5]: PCIe bus=0x86  accel_id=5  NUMA=1
+  device[6]: PCIe bus=0x8b  accel_id=6  NUMA=1
+  device[7]: PCIe bus=0x90  accel_id=7  NUMA=1
+[select] instance[0] on device[4]: PCIe bus=0x81  accel_id=4  NUMA=1
+[select] instance[1] on device[4]: PCIe bus=0x81  accel_id=4  NUMA=1
+[select] device[4] only provided 2 instance(s) (wanted 4)
+[qat_zip] init done: 2 instance(s) on devices=4  cnv_strict=0
+IAXL check failed: envs.IAXL_QAT_INSTANCE_NUM <= qat_zip_num_slots() / qat_zip_queue_depth() (kv_zip: IAXL_QAT_INSTANCE_NUM exceeds available QAT instances) at /home/pese/qiuyu/iaxl-dynamic-async/iaxl/csrc/kv_zip/kv_zip.cpp:155
+[accel_auto_config] failed: qat exited with code -6
+Calibrated once for all configs: H2D=unset D2H=unset SEG=unset
+
+### CONFIG=sync_max_prefill_1 ASYNC=0 MAX_PREFILL_REQS=1 LOAD_TOKEN_BUDGET=0
+    serve pid=522055 log=tests/dynamic_async_dev/results/Qwen3-32B_tp4_step1_20261210_051658/sync_max_prefill_1/serve.log
+ERROR: serve exited before becoming ready
+Last 40 lines of tests/dynamic_async_dev/results/Qwen3-32B_tp4_step1_20261210_051658/sync_max_prefill_1/serve.log:
+  IAXL_IAA_INSTANCE_NUM=0
+  IAXL_CPU_ZIP_THREADS=0
+  IAXL_RESERVED_CPU_NUM=4
+  IAXL_OMP_THREAD_NUM=4
+  IAXL_USE_OMP=1
+[kv_xfer] copy_chunks_batch: contiguous block size = 4096.00 KB, blocks = 8
+[kv_xfer] copy_chunks_batch: contiguous block size = 4096.00 KB, blocks = 8
+[kv_xfer] copy_chunks_batch: contiguous block size = 4096.00 KB, blocks = 8
+[kv_xfer] copy_chunks_batch: contiguous block size = 4096.00 KB, blocks = 8
+dsa_init: mapped 1 WQ(s) from $IAXL_DSA_WQS (first wq14.0), max_transfer_size=2147483648, max_batch_size=1024
+[kv_xfer] copy_chunks_batch H2D: using Intel DSA backend
+dsa_init: mapped 1 WQ(s) from $IAXL_DSA_WQS (first wq10.0), max_transfer_size=2147483648, max_batch_size=1024
+[kv_xfer] copy_chunks_batch H2D: using Intel DSA backend
+dsa_init: mapped 1 WQ(s) from $IAXL_DSA_WQS (first wq8.0), max_transfer_size=2147483648, max_batch_size=1024
+[kv_xfer] copy_chunks_batch H2D: using Intel DSA backend
+dsa_init: mapped 1 WQ(s) from $IAXL_DSA_WQS (first wq12.0), max_transfer_size=2147483648, max_batch_size=1024
+[kv_xfer] copy_chunks_batch H2D: using Intel DSA backend
+[kv_xfer] copy_chunks_batch D2H: using Intel DSA backend
+[kv_xfer] copy_chunks_batch D2H: using Intel DSA backend
+[kv_xfer] copy_chunks_batch D2H: using Intel DSA backend
+[kv_xfer] copy_chunks_batch D2H: using Intel DSA backend
+[accel_auto_config] DSA crossover H2D 128 KB, D2H 128 KB (0 = DSA faster up to 4096 KB), 4 of 4 workers (socket 1), 2.6 s
+[iaxl] config: qat_zip=ON iaa_zip=OFF cpu_zip=OFF qat_instances=4 iaa_instances=0 iaa_zip_ratio=0 cpu_zip_threads=0 omp_threads=4 use_omp=ON cpus=256 compression=ON zip_level=1 data_shuffle=ON exponent_only=ON lossy_trunc=0 dsa_gd=ON profile=disabled
+[kv_zip] block_size=32768 B segment_size=32768 B segments=1
+[config] instances/device=4  src_cap=4194304 B  dst_cap=4194304 B  queue_depth=4  devices=4
+[discovery] found 16 QAT instance(s)
+  device[0]: PCIe bus=0x01  accel_id=0  NUMA=0
+  device[1]: PCIe bus=0x06  accel_id=1  NUMA=0
+  device[2]: PCIe bus=0x0b  accel_id=2  NUMA=0
+  device[3]: PCIe bus=0x10  accel_id=3  NUMA=0
+  device[4]: PCIe bus=0x81  accel_id=4  NUMA=1
+  device[5]: PCIe bus=0x86  accel_id=5  NUMA=1
+  device[6]: PCIe bus=0x8b  accel_id=6  NUMA=1
+  device[7]: PCIe bus=0x90  accel_id=7  NUMA=1
+[select] instance[0] on device[4]: PCIe bus=0x81  accel_id=4  NUMA=1
+[select] instance[1] on device[4]: PCIe bus=0x81  accel_id=4  NUMA=1
+[select] device[4] only provided 2 instance(s) (wanted 4)
+[qat_zip] init done: 2 instance(s) on devices=4  cnv_strict=0
+IAXL check failed: envs.IAXL_QAT_INSTANCE_NUM <= qat_zip_num_slots() / qat_zip_queue_depth() (kv_zip: IAXL_QAT_INSTANCE_NUM exceeds available QAT instances) at /home/pese/qiuyu/iaxl-dynamic-async/iaxl/csrc/kv_zip/kv_zip.cpp:155
+[accel_auto_config] failed: qat exited with code -6
+    serve stopped after 0s + 10s settle
+STEP1_RUNNER_EXIT=1

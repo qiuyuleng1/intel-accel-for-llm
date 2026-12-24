@@ -330,6 +330,7 @@ class KVFlow:
         priorities: Optional[Dict[str, int]] = None,
         bundle_id: int = 0,
         sort_keys: Optional[Dict[str, int]] = None,
+        xfer_priority: int = 0,
     ) -> Dict[str, Task]:
         """tensor_keys: names of registered KV pools (one per layer).
         priorities / sort_keys: OMP-Main level / sort key per tensor key (None: 0 / -1)."""
@@ -369,7 +370,7 @@ class KVFlow:
                 if allocation is None:
                     Context.unzip_from_mem_batch(
                         self.mem, label, contexts, chunk_labels, chunk_indices, allocations,
-                        priority_list, bundle_id, sort_key_list,
+                        priority_list, bundle_id, sort_key_list, xfer_priority,
                     )
                     contexts = []
                     allocations = []
@@ -395,7 +396,7 @@ class KVFlow:
 
         Context.unzip_from_mem_batch(
             self.mem, label, contexts, chunk_labels, chunk_indices, allocations,
-            priority_list, bundle_id, sort_key_list,
+            priority_list, bundle_id, sort_key_list, xfer_priority,
         )
         return results
 

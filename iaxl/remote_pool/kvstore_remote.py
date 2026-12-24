@@ -143,7 +143,12 @@ class KVStoreRemote:
         return self._xfer(rpc.PUT, block_indices, block_hashs, layer_names, description, "put", label=label)
 
     def get(self, block_indices, block_hashs, layer_names=None, description="",
-            label=None, priorities=None, bundle_id=0) -> Dict[str, RemoteTask]:
+            label=None, priorities=None, bundle_id=0,
+            xfer_priority: int = 0) -> Dict[str, RemoteTask]:
+        if xfer_priority != 0:
+            raise NotImplementedError(
+                "KVStoreRemote.get does not support non-zero xfer_priority"
+            )
         return self._xfer(rpc.GET, block_indices, block_hashs, layer_names, description, "get",
                           label=label, priorities=priorities, bundle_id=bundle_id)
 

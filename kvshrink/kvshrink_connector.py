@@ -35,13 +35,17 @@ if TYPE_CHECKING:
     from vllm.forward_context import ForwardContext
     from vllm.v1.attention.backend import AttentionMetadata
     from vllm.v1.core.kv_cache_manager import KVCacheBlocks
+    from vllm.v1.outputs import KVConnectorOutput
     from vllm.v1.request import Request
 
 from iaxl import KVStore, setup_root_logger
 from iaxl.envs import envs as iaxl_envs
 from iaxl.utils.affinity import bind_cpu_affinity, bind_intel_accel
 
-from .async_load_config import load_async_load_layer_config_from_env
+from .async_load_config import (
+    load_async_load_layer_config_from_env,
+    load_load_budget_config_from_env,
+)
 
 setup_root_logger(show_pid_tid=False)
 logger = logging.getLogger(__name__)
@@ -59,6 +63,7 @@ class ReqMeta:
     # a block that is not transferred for that group.
     block_ids: tuple[list[int], ...] = ()
     block_hashes: list[str] = field(default_factory=list)
+    is_async: bool = False
     async_load_layers: int = -1
 
     def for_group(self, group_idx: int) -> tuple[list[int], list[str]]:
@@ -80,6 +85,7 @@ class ReqState:
     block_hashes: list[str] = field(default_factory=list)
     # Worker-side block tables per group, mirrored from the scheduler output.
     block_ids: list[list[int]] = field(default_factory=list)
+    is_async: bool = False
     async_load_layers: int = -1
 
 
@@ -92,11 +98,13 @@ class RequestMetadata:
         req_id: ReqId,
         block_ids: tuple[list[int], ...],
         block_hashes: list[str],
+        is_async: bool = False,
         async_load_layers: int = -1,
     ) -> None:
         self.requests[req_id] = ReqMeta(
             block_ids,
             block_hashes,
+            is_async,
             async_load_layers,
         )
 
@@ -145,10 +153,27 @@ class Group:
 
 
 @dataclass
+class PendingDecision:
+    req_state: ReqState
+    ext_tokens: int
+    is_async: bool
+    uncached_tokens: int
+
+
+@dataclass
+class P1ReqState:
+    ext_tokens: int
+    uncached_tokens: int
+    stage: str
+    promoted_step: int = -1
+
+
+@dataclass
 class KVShrinkConnectorMetadata(KVConnectorMetadata):
     reqs_to_load: RequestMetadata
     reqs_to_save: RequestMetadata
     scheduled_req_ids: set[ReqId] = field(default_factory=set)
+    reqs_to_promote: list[ReqId] = field(default_factory=list)
 
 
 class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
@@ -239,15 +264,32 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
         self.global_size = self.dp_size * self.tp_size
 
         self._req_states: dict[ReqId, ReqState] = {}
+        self._p1_states: dict[ReqId, P1ReqState] = {}
+        self._sched_step = 0
+        self._async_scheduling = bool(
+            vllm_config.scheduler_config.async_scheduling
+        )
+        self._step_p0_load_tokens = 0
+        self._step_p0_load_reqs = 0
+        self._step_compute_tokens = 0
+        self._step_prefill_admitted: dict[ReqId, int] = {}
+        self._prefill_remaining: dict[ReqId, int] = {}
+        self._pending_decisions: dict[ReqId, PendingDecision] = {}
+        self._known_hit_tokens: dict[ReqId, int] = {}
+        self._step_blocked = False
+        self._finished_before_free: set[ReqId] = set()
         self._reqs_to_load = RequestMetadata()
         self._reqs_to_save = RequestMetadata()
+        self._current_get_tasks: Optional[dict[str, Any]] = None
         self._current_put_tasks: dict[ReqId, list[dict[str, Any]]] = {}
         self._deferred_finished_req_ids: set[ReqId] = set()
+        self._promote_requested: set[ReqId] = set()
         self._last_layer_name: Optional[str] = None
         # vLLM layer name -> KVStore key: the transformer layer index, plus an
         # ordinal when one layer owns several caches.
         self._layer_key: dict[str, str] = {}
         self._hooked_layer_group: dict[str, int] = {}
+        self._hookless_group_layers: dict[int, list[str]] = {}
         self.num_hookless_layers = 0
         # Ordered worker-side KVStore keys (populated in register_kv_caches),
         # used to select the first N layers for async early-start.
@@ -267,9 +309,28 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
         # 0 means no bundle in the TaskQueue.
         self._next_load_bundle_id = 1
 
-        self._async_load_layer_config = load_async_load_layer_config_from_env(
+        self._load_budget_config = load_load_budget_config_from_env(
             num_layers=self.num_layers,
         )
+        self.load_budget_mode = self._load_budget_config.mode
+        self.load_token_budget = self._load_budget_config.load_token_budget
+        self.sync_load_max_reqs = self._load_budget_config.sync_load_max_reqs
+        self.async_load_max_reqs = self._load_budget_config.async_load_max_reqs
+        self.early_start_layers = self._load_budget_config.early_start_layers
+        self.compute_token_budget = (
+            vllm_config.scheduler_config.max_num_batched_tokens
+        )
+        if self.load_budget_mode == "off":
+            self._async_load_layer_config = load_async_load_layer_config_from_env(
+                num_layers=self.num_layers,
+            )
+            self.prefetch_token_budget = 0
+        elif self.load_budget_mode == "req_concurrency":
+            self._async_load_layer_config = None
+            self.prefetch_token_budget = 0
+        else:
+            self._async_load_layer_config = None
+            self.prefetch_token_budget = self._compute_prefetch_token_budget()
 
         if role == KVConnectorRole.SCHEDULER:
             _, hash_block_size = resolve_kv_cache_block_sizes(
@@ -305,6 +366,62 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
             if not iaxl_envs.IAXL_RDMA_ENABLE:  # compression/DSA run on the daemon node
                 self._bind_cpu_affinity()
                 self._bind_intel_accel()
+
+    def _compute_bytes_per_block_per_rank(self) -> int:
+        slot_kb_text = os.getenv("IAXL_STAGING_SLOT_SIZE_KB", "16")
+        try:
+            slot_kb = int(slot_kb_text)
+        except ValueError as error:
+            raise ValueError(
+                f"IAXL_STAGING_SLOT_SIZE_KB must be an integer, got {slot_kb_text!r}"
+            ) from error
+        if slot_kb <= 0:
+            raise ValueError(
+                f"IAXL_STAGING_SLOT_SIZE_KB must be > 0, got {slot_kb}"
+            )
+        slot_bytes = slot_kb * 1024
+
+        total_page_bytes = 0
+        for group_id, group in self.groups.items():
+            if group.is_mamba:
+                continue
+            kv_group = self.kv_cache_config.kv_cache_groups[group_id]
+            group_spec = kv_group.kv_cache_spec
+            per_layer_specs: dict[str, Any] = {}
+            if isinstance(group_spec, UniformTypeKVCacheSpecs):
+                per_layer_specs = group_spec.kv_cache_specs
+            for layer_name in group.layer_names:
+                if extract_layer_index(layer_name) >= self.num_layers:
+                    continue
+                layer_spec = per_layer_specs.get(layer_name, group_spec)
+                if isinstance(layer_spec, MambaSpec):
+                    continue
+                page_bytes = layer_spec.page_size_bytes
+                slots_per_page = (page_bytes + slot_bytes - 1) // slot_bytes
+                total_page_bytes += slots_per_page * slot_bytes
+        if total_page_bytes <= 0:
+            raise ValueError(
+                f"Invalid total Attention page_size_bytes: {total_page_bytes}"
+            )
+        return total_page_bytes
+
+    def _compute_prefetch_token_budget(self) -> int:
+        raw_prefetch_budget = int(
+            self.load_token_budget * self._load_budget_config.prefetch_budget_ratio
+        )
+        is_cpu_in_place = self.vllm_device == "cpu" and not (
+            iaxl_envs.IAXL_KV_DATA_SHUFFLE or iaxl_envs.IAXL_KV_LOSSY_TRUNC
+        )
+        if is_cpu_in_place:
+            return raw_prefetch_budget
+        staging_bytes = iaxl_envs.IAXL_STAGING_POOL_SIZE_GB * (1024**3)
+        bytes_per_block = self._compute_bytes_per_block_per_rank()
+        staging_tokens = (staging_bytes * self.block_size) // bytes_per_block
+        save_reserve_tokens = 4 * self.compute_token_budget
+        max_prefetch_tokens = max(
+            0, staging_tokens - self.load_token_budget - save_reserve_tokens
+        )
+        return min(raw_prefetch_budget, max_prefetch_tokens)
 
     def _bind_cpu_affinity(self) -> None:
         spec = os.getenv("KVSHRINK_CPU_OMP_THREADS_BIND")
@@ -363,13 +480,159 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
     # Scheduler Side Methods
     ############################################################
 
+    def _p1_inflight_tokens(self) -> int:
+        total = 0
+        for p1_state in self._p1_states.values():
+            if p1_state.stage in ("PREFETCHING", "PROMOTING", "READY_FOR_FORWARD"):
+                total += p1_state.ext_tokens
+        return total
+
+    def _has_unpromoted_p1(self) -> bool:
+        for p1_state in self._p1_states.values():
+            if p1_state.stage in ("PREFETCHING", "PROMOTING"):
+                return True
+        return False
+
+    def _has_unscheduled_ready_p1(self) -> bool:
+        for p1_state in self._p1_states.values():
+            if p1_state.stage == "READY_FOR_FORWARD":
+                return True
+        return False
+
+    def _prefill_backlog_tokens(self) -> int:
+        total = 0
+        for remaining in self._prefill_remaining.values():
+            total += remaining
+        return total
+
+    def _p1_inflight_reqs(self) -> int:
+        count = 0
+        for p1_state in self._p1_states.values():
+            if p1_state.stage in ("PREFETCHING", "PROMOTING", "READY_FOR_FORWARD"):
+                count += 1
+        return count
+
+    def _prefetch_enabled(self) -> bool:
+        if self.load_budget_mode == "req_concurrency":
+            return self.async_load_max_reqs > 0
+        return self.prefetch_token_budget > 0
+
+    def _passes_tier1_compute_gate(self, uncached_tokens: int) -> bool:
+        if not self._prefetch_enabled():
+            return True
+        backlog = self._prefill_backlog_tokens()
+        if backlog == 0 and self._step_compute_tokens == 0:
+            return True
+        remaining_compute = (
+            self.compute_token_budget
+            - min(backlog, self.compute_token_budget)
+            - self._step_compute_tokens
+        )
+        return uncached_tokens <= remaining_compute
+
+    def _can_admit_sync_p0(
+        self, ext_tokens: int, uncached_tokens: int
+    ) -> bool:
+        if self.has_mamba:
+            return False
+        if self._has_unpromoted_p1() or self._has_unscheduled_ready_p1():
+            return False
+        if self.load_budget_mode == "req_concurrency":
+            fits_load = self._step_p0_load_reqs < self.sync_load_max_reqs
+        else:
+            fits_load = self._step_p0_load_reqs == 0 or (
+                self._step_p0_load_tokens + ext_tokens <= self.load_token_budget
+            )
+        if not fits_load:
+            return False
+        return self._passes_tier1_compute_gate(uncached_tokens)
+
+    def _can_admit_prefetch_p1(self, ext_tokens: int) -> bool:
+        if self.load_budget_mode == "req_concurrency":
+            inflight_reqs = self._p1_inflight_reqs()
+            if self.has_mamba and inflight_reqs == 0:
+                return True
+            return (
+                self.async_load_max_reqs > 0
+                and inflight_reqs < self.async_load_max_reqs
+            )
+        inflight = self._p1_inflight_tokens()
+        if self.has_mamba:
+            if inflight == 0:
+                return True
+            return (
+                self.prefetch_token_budget > 0
+                and inflight + ext_tokens <= self.prefetch_token_budget
+            )
+        if self.prefetch_token_budget == 0:
+            return False
+        return (
+            inflight == 0
+            or inflight + ext_tokens <= self.prefetch_token_budget
+        )
+
+    def _can_promote_p1(
+        self,
+        promote_reqs: int,
+        promote_compute_tokens: int,
+        promote_ext_tokens: int,
+        p1_state: P1ReqState,
+    ) -> bool:
+        if promote_reqs == 0:
+            return True
+        if (
+            promote_compute_tokens + p1_state.uncached_tokens
+            > self.compute_token_budget
+        ):
+            return False
+        if self.load_budget_mode == "token_budget_capped":
+            return (
+                promote_ext_tokens + p1_state.ext_tokens
+                <= self.load_token_budget
+            )
+        if self.load_budget_mode == "req_concurrency":
+            return promote_reqs < self.sync_load_max_reqs
+        return True
+
+    def _slice_load_block_ids(
+        self,
+        block_ids: tuple[list[int], ...],
+        load_start: int,
+        load_end: int,
+    ) -> tuple[list[int], ...]:
+        all_ids: list[list[int]] = []
+        for _ in range(self.num_groups):
+            all_ids.append([])
+        for group_id, group in self.groups.items():
+            group_ids = list(block_ids[group_id])[load_start:load_end]
+            if group.is_mamba and len(group_ids) > 1:
+                group_ids[:-1] = [0] * (len(group_ids) - 1)
+            all_ids[group_id] = group_ids
+        return tuple(all_ids)
+
     def get_num_new_matched_tokens(
         self,
         request: "Request",
         num_computed_tokens: int,
-    ) -> tuple[int, bool]:
-        if self._req_states.pop(request.request_id, None) is not None:
-            logger.warning("Discarded stale state for request %s", request.request_id)
+    ) -> tuple[Optional[int], bool]:
+        if self.load_budget_mode != "off":
+            cached_hit_tokens = self._known_hit_tokens.get(request.request_id)
+            if cached_hit_tokens is not None:
+                cached_uncached = max(
+                    0,
+                    request.num_tokens - num_computed_tokens - cached_hit_tokens,
+                )
+                if self._step_blocked or (
+                    not self._can_admit_sync_p0(
+                        cached_hit_tokens, cached_uncached
+                    )
+                    and not self._can_admit_prefetch_p1(cached_hit_tokens)
+                ):
+                    self._step_blocked = True
+                    return None, False
+        else:
+            if self._req_states.pop(request.request_id, None) is not None:
+                logger.warning("Discarded stale state for request %s", request.request_id)
 
         # vLLM always computes the last prompt token, so it is never loaded.
         num_blocks = (request.num_tokens - 1) // self.block_size
@@ -382,7 +645,6 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
             existence_cache=existence_cache,
             block_hashes=block_hashes,
         )
-        self._req_states[request.request_id] = state
 
         matched_blocks = next(
             (
@@ -411,23 +673,69 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
         matched_tokens = matched_blocks * self.block_size
         num_new_tokens = max(0, matched_tokens - num_computed_tokens)
 
-        # Concurrency is approximated by the number of in-flight requests.
-        selected_layers = self._async_load_layer_config.select(
-            len(self._req_states)
-        )
-        use_async = num_new_tokens > 0
-        if use_async:
-            state.async_load_layers = selected_layers
+        if self.load_budget_mode == "off":
+            self._req_states[request.request_id] = state
 
-        logger.info(
-            f"get_num_new_matched_tokens, req-{request.request_id}, "
-            f"externally-cached tokens: {num_new_tokens}, "
-            f"locally-cached tokens: {num_computed_tokens}, async={use_async}, "
-            f"selected_load_layers={selected_layers}, "
-            f"async_load_layers={state.async_load_layers}, "
-            f"shared_prefix_boundary={request.shared_prefix_boundary}"
+            # Concurrency is approximated by the number of in-flight requests.
+            selected_layers = self._async_load_layer_config.select(
+                len(self._req_states)
+            )
+            use_async = num_new_tokens > 0 and (
+                self.has_mamba or selected_layers != 0
+            )
+            state.is_async = use_async
+            if use_async:
+                state.async_load_layers = selected_layers
+
+            logger.info(
+                f"get_num_new_matched_tokens, req-{request.request_id}, "
+                f"externally-cached tokens: {num_new_tokens}, "
+                f"locally-cached tokens: {num_computed_tokens}, async={use_async}, "
+                f"selected_load_layers={selected_layers}, "
+                f"async_load_layers={state.async_load_layers}, "
+                f"shared_prefix_boundary={request.shared_prefix_boundary}"
+            )
+            return num_new_tokens, use_async
+
+        uncached_tokens = max(
+            0, request.num_tokens - num_computed_tokens - num_new_tokens
         )
-        return num_new_tokens, use_async
+        if num_new_tokens == 0:
+            self._known_hit_tokens.pop(request.request_id, None)
+            self._pending_decisions[request.request_id] = PendingDecision(
+                req_state=state,
+                ext_tokens=0,
+                is_async=False,
+                uncached_tokens=uncached_tokens,
+            )
+            return 0, False
+
+        if not self._step_blocked and self._can_admit_sync_p0(
+            num_new_tokens, uncached_tokens
+        ):
+            state.is_async = False
+            self._pending_decisions[request.request_id] = PendingDecision(
+                req_state=state,
+                ext_tokens=num_new_tokens,
+                is_async=False,
+                uncached_tokens=uncached_tokens,
+            )
+            return num_new_tokens, False
+
+        if not self._step_blocked and self._can_admit_prefetch_p1(num_new_tokens):
+            state.is_async = True
+            state.async_load_layers = self.early_start_layers
+            self._pending_decisions[request.request_id] = PendingDecision(
+                req_state=state,
+                ext_tokens=num_new_tokens,
+                is_async=True,
+                uncached_tokens=uncached_tokens,
+            )
+            return num_new_tokens, True
+
+        self._known_hit_tokens[request.request_id] = num_new_tokens
+        self._step_blocked = True
+        return None, False
 
     def update_state_after_alloc(
         self,
@@ -435,34 +743,111 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
         blocks: "KVCacheBlocks",
         num_external_tokens: int,
     ) -> None:
+        if self.load_budget_mode == "off":
+            state = self._req_states.get(request.request_id)
+            if state is None:
+                raise RuntimeError(f"Missing state for request {request.request_id}")
+
+            if num_external_tokens == 0:
+                return
+            if num_external_tokens % self.block_size != 0:
+                raise ValueError("External token count must be block aligned")
+
+            block_ids = blocks.get_block_ids()
+            load_start = state.num_computed_tokens // self.block_size
+            load_end = load_start + num_external_tokens // self.block_size
+            assert load_end <= len(state.block_hashes)
+
+            self._reqs_to_load.add_request(
+                request.request_id,
+                self._slice_load_block_ids(block_ids, load_start, load_end),
+                state.block_hashes[load_start:load_end],
+                is_async=state.is_async,
+                async_load_layers=state.async_load_layers,
+            )
+            return
+
+        decision = self._pending_decisions.pop(request.request_id, None)
+        if decision is not None:
+            if self._req_states.pop(request.request_id, None) is not None:
+                logger.warning(
+                    "Discarded stale state for request %s", request.request_id
+                )
+            state = decision.req_state
+            self._req_states[request.request_id] = state
+            self._known_hit_tokens.pop(request.request_id, None)
+            use_async = num_external_tokens > 0 and decision.is_async
+            state.is_async = use_async
+            state.async_load_layers = self.early_start_layers if use_async else -1
+            selected_layers = self.early_start_layers if use_async else 0
+            logger.info(
+                "get_num_new_matched_tokens, req-%s, "
+                "externally-cached tokens: %d, "
+                "locally-cached tokens: %d, async=%s, "
+                "selected_load_layers=%d, "
+                "async_load_layers=%d, "
+                "shared_prefix_boundary=%d",
+                request.request_id,
+                num_external_tokens,
+                state.num_computed_tokens,
+                use_async,
+                selected_layers,
+                state.async_load_layers,
+                request.shared_prefix_boundary,
+            )
+            if num_external_tokens == 0:
+                uncached = max(0, request.num_tokens - state.num_computed_tokens)
+                self._step_compute_tokens += uncached
+                self._step_prefill_admitted[request.request_id] = uncached
+                return
+            if num_external_tokens % self.block_size != 0:
+                raise ValueError("External token count must be block aligned")
+            block_ids = blocks.get_block_ids()
+            load_start = state.num_computed_tokens // self.block_size
+            load_end = load_start + num_external_tokens // self.block_size
+            assert load_end <= len(state.block_hashes)
+            self._reqs_to_load.add_request(
+                request.request_id,
+                self._slice_load_block_ids(block_ids, load_start, load_end),
+                state.block_hashes[load_start:load_end],
+                is_async=use_async,
+                async_load_layers=state.async_load_layers,
+            )
+            if use_async:
+                self._p1_states[request.request_id] = P1ReqState(
+                    ext_tokens=num_external_tokens,
+                    uncached_tokens=decision.uncached_tokens,
+                    stage="PREFETCHING",
+                )
+            else:
+                self._step_p0_load_tokens += num_external_tokens
+                self._step_p0_load_reqs += 1
+                self._step_compute_tokens += decision.uncached_tokens
+                self._step_prefill_admitted[request.request_id] = (
+                    decision.uncached_tokens
+                )
+            return
+
         state = self._req_states.get(request.request_id)
         if state is None:
             raise RuntimeError(f"Missing state for request {request.request_id}")
-
         if num_external_tokens == 0:
+            p1_state = self._p1_states.get(request.request_id)
+            if p1_state is not None:
+                p1_state.stage = "SCHEDULED_THIS_STEP"
+                self._step_compute_tokens += p1_state.uncached_tokens
+                self._step_prefill_admitted[request.request_id] = (
+                    p1_state.uncached_tokens
+                )
+                if self.load_budget_mode in (
+                    "token_budget_capped",
+                    "req_concurrency",
+                ):
+                    self._step_p0_load_tokens += p1_state.ext_tokens
+                    self._step_p0_load_reqs += 1
             return
-        if num_external_tokens % self.block_size != 0:
-            raise ValueError("External token count must be block aligned")
-
-        block_ids = blocks.get_block_ids()
-        load_start = state.num_computed_tokens // self.block_size
-        load_end = load_start + num_external_tokens // self.block_size
-        assert load_end <= len(state.block_hashes)
-
-        all_ids: list[list[int]] = [[] for _ in range(self.num_groups)]
-        for group_id, group in self.groups.items():
-            group_ids = list(block_ids[group_id])[load_start:load_end]
-            if group.is_mamba:
-                # A mamba table is null up to the hit boundary, so the same
-                # slice leaves only the slot that receives the saved state.
-                group_ids[:-1] = [0] * (len(group_ids) - 1)
-            all_ids[group_id] = group_ids
-
-        self._reqs_to_load.add_request(
-            request.request_id,
-            tuple(all_ids),
-            state.block_hashes[load_start:load_end],
-            async_load_layers=state.async_load_layers,
+        raise RuntimeError(
+            f"Missing pending decision for external load of request {request.request_id}"
         )
 
     def _add_request_to_save(
@@ -516,13 +901,37 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
                 req_id, tuple(all_ids), state.block_hashes
             )
 
+    def update_connector_output(
+        self, connector_output: "KVConnectorOutput"
+    ) -> None:
+        if connector_output.finished_recving:
+            connector_output.finished_recving.difference_update(
+                self._finished_before_free
+            )
+        if connector_output.finished_sending:
+            self._finished_before_free.difference_update(
+                connector_output.finished_sending
+            )
+        if self.load_budget_mode != "off" and connector_output.finished_recving:
+            for req_id in connector_output.finished_recving:
+                p1_state = self._p1_states.get(req_id)
+                if p1_state is not None:
+                    p1_state.stage = "READY_FOR_FORWARD"
+
     def request_finished(
         self,
         request: "Request",
         block_ids: list[int],
     ) -> tuple[bool, Optional[dict[str, Any]]]:
         # True = defer freeing to get_finished() (async load/save may still run).
-        self._req_states.pop(request.request_id, None)
+        req_id = request.request_id
+        self._req_states.pop(req_id, None)
+        self._p1_states.pop(req_id, None)
+        self._pending_decisions.pop(req_id, None)
+        self._known_hit_tokens.pop(req_id, None)
+        self._prefill_remaining.pop(req_id, None)
+        self._step_prefill_admitted.pop(req_id, None)
+        self._finished_before_free.add(req_id)
         return True, None
 
     def request_finished_all_groups(
@@ -561,6 +970,71 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
                 self._boundary_offloads(scheduler_output, req_id),
             )
 
+        reqs_to_promote: list[ReqId] = []
+        if self.load_budget_mode != "off":
+            for req_id in list(self._p1_states.keys()):
+                p1_state = self._p1_states[req_id]
+                if req_id in num_scheduled_tokens:
+                    del self._p1_states[req_id]
+                elif p1_state.stage == "SCHEDULED_THIS_STEP":
+                    p1_state.stage = "READY_FOR_FORWARD"
+
+            promote_compute_tokens = 0
+            promote_ext_tokens = 0
+            promote_reqs = 0
+            for p1_state in self._p1_states.values():
+                if p1_state.stage == "READY_FOR_FORWARD":
+                    promote_compute_tokens += p1_state.uncached_tokens
+                    promote_ext_tokens += p1_state.ext_tokens
+                    promote_reqs += 1
+                elif p1_state.stage == "PROMOTING":
+                    if (
+                        self._async_scheduling
+                        and p1_state.promoted_step == self._sched_step - 1
+                    ):
+                        continue
+                    promote_compute_tokens += p1_state.uncached_tokens
+                    promote_ext_tokens += p1_state.ext_tokens
+                    promote_reqs += 1
+
+            for req_id, p1_state in self._p1_states.items():
+                if p1_state.stage != "PREFETCHING":
+                    continue
+                if not self._can_promote_p1(
+                    promote_reqs,
+                    promote_compute_tokens,
+                    promote_ext_tokens,
+                    p1_state,
+                ):
+                    break
+                p1_state.stage = "PROMOTING"
+                p1_state.promoted_step = self._sched_step
+                reqs_to_promote.append(req_id)
+                promote_compute_tokens += p1_state.uncached_tokens
+                promote_ext_tokens += p1_state.ext_tokens
+                promote_reqs += 1
+            self._sched_step += 1
+
+            for req_id, uncached in self._step_prefill_admitted.items():
+                if req_id in num_scheduled_tokens:
+                    self._prefill_remaining[req_id] = uncached
+            for req_id in list(self._prefill_remaining.keys()):
+                scheduled = num_scheduled_tokens.get(req_id, 0)
+                if scheduled <= 0:
+                    continue
+                remaining = self._prefill_remaining[req_id] - scheduled
+                if remaining <= 0:
+                    del self._prefill_remaining[req_id]
+                else:
+                    self._prefill_remaining[req_id] = remaining
+
+            self._step_p0_load_tokens = 0
+            self._step_p0_load_reqs = 0
+            self._step_compute_tokens = 0
+            self._step_prefill_admitted.clear()
+            self._pending_decisions.clear()
+            self._step_blocked = False
+
         # kvshrink loads asynchronously, but its start_load_kv only submits
         # host-side work; running it before the forward keeps the 0.23-style
         # placement (0.29 would otherwise defer it to post_forward).
@@ -570,6 +1044,7 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
             reqs_to_save=self._reqs_to_save,
             # scheduler_output.num_scheduled_tokens is a dict keyed by req id.
             scheduled_req_ids=set(scheduler_output.num_scheduled_tokens.keys()),
+            reqs_to_promote=reqs_to_promote,
         )
         self._reqs_to_load = RequestMetadata()
         self._reqs_to_save = RequestMetadata()
@@ -726,12 +1201,63 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
         if not isinstance(metadata, KVShrinkConnectorMetadata):
             raise TypeError("Unexpected connector metadata")
 
+        sync_reqs: list[tuple[ReqId, ReqMeta]] = []
+        async_reqs: list[tuple[ReqId, ReqMeta]] = []
         for req_id, request in metadata.reqs_to_load.requests.items():
-            assert all(
-                len(ids) == len(request.block_hashes)
-                for group_id, ids in enumerate(request.block_ids)
-                if group_id in self.groups
-            ), req_id
+            for group_id, ids in enumerate(request.block_ids):
+                if group_id in self.groups:
+                    assert len(ids) == len(request.block_hashes), req_id
+            if request.is_async:
+                async_reqs.append((req_id, request))
+            else:
+                assert not self.has_mamba
+                sync_reqs.append((req_id, request))
+
+        self._current_get_tasks = None
+        if sync_reqs:
+            sync_tasks: dict[str, Any] = {}
+            for group_id, group in self.groups.items():
+                layer_keys: list[str] = []
+                for layer_name in group.layer_names:
+                    if layer_name in self._layer_key:
+                        layer_keys.append(self._layer_key[layer_name])
+                if not layer_keys:
+                    continue
+                group_block_ids: list[int] = []
+                group_block_hashes: list[str] = []
+                for _req_id, request in sync_reqs:
+                    req_block_ids, req_block_hashes = request.for_group(group_id)
+                    group_block_ids.extend(req_block_ids)
+                    group_block_hashes.extend(req_block_hashes)
+                if not group_block_ids:
+                    continue
+                sync_tasks.update(
+                    self._store().get(
+                        block_indices=group_block_ids,
+                        block_hashs=group_block_hashes,
+                        layer_names=layer_keys,
+                        label=group.label,
+                    )
+                )
+            if sync_tasks:
+                self._current_get_tasks = sync_tasks
+                if self._hookless_group_layers:
+                    hookless_keys: list[str] = []
+                    for layer_names in self._hookless_group_layers.values():
+                        for layer_name in layer_names:
+                            if layer_name in self._layer_key:
+                                hookless_keys.append(self._layer_key[layer_name])
+                    if hookless_keys:
+                        success = self._store().get_wait(
+                            get_results=self._current_get_tasks,
+                            layer_names=hookless_keys,
+                        )
+                        if not success:
+                            raise RuntimeError(
+                                "Failed to load hookless KV cache layers"
+                            )
+                    if len(hookless_keys) >= len(self._layer_names):
+                        self._current_get_tasks = None
 
         # Wait only on promoted requests scheduled in this forward; a no-forward batch waits on none.
         if forward_context.attn_metadata is not None:
@@ -762,51 +1288,132 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
 
         # Submit asynchronous loads per request; they are polled across
         # scheduler steps in get_finished().
-        for req_id, request in metadata.reqs_to_load.requests.items():
-            # First N layers at P1 overtake waiting remaining layers, which stay at P2 until raised.
-            # Layers without a per-layer hook must be loaded before the
-            # forward; they lead the order, so the count has to cover them.
-            prefetch_layers = request.async_load_layers
-            if prefetch_layers >= 0:
-                prefetch_layers += self.num_hookless_layers
-            priorities: dict[str, int] = {}
-            has_remaining_layers = False
-            for layer_index, layer_name in enumerate(self._layer_names):
-                # -1 promotes only after every layer is loaded.
-                if prefetch_layers == -1 or layer_index < prefetch_layers:
-                    priorities[self._layer_key[layer_name]] = LOAD_PRIORITY_P1
-                else:
-                    priorities[self._layer_key[layer_name]] = LOAD_PRIORITY_P2
-                    has_remaining_layers = True
-            load_bundle_id = self._next_load_bundle_id
-            self._next_load_bundle_id += 1
-            tasks: dict[str, Any] = {}
+        if self.load_budget_mode == "off":
+            for req_id, request in async_reqs:
+                # First N layers at P1 overtake waiting remaining layers, which stay at P2 until raised.
+                # Layers without a per-layer hook must be loaded before the
+                # forward; they lead the order, so the count has to cover them.
+                prefetch_layers = request.async_load_layers
+                if prefetch_layers >= 0:
+                    prefetch_layers += self.num_hookless_layers
+                priorities: dict[str, int] = {}
+                has_remaining_layers = False
+                for layer_index, layer_name in enumerate(self._layer_names):
+                    # -1 promotes only after every layer is loaded.
+                    if prefetch_layers == -1 or layer_index < prefetch_layers:
+                        priorities[self._layer_key[layer_name]] = LOAD_PRIORITY_P1
+                    else:
+                        priorities[self._layer_key[layer_name]] = LOAD_PRIORITY_P2
+                        has_remaining_layers = True
+                load_bundle_id = self._next_load_bundle_id
+                self._next_load_bundle_id += 1
+                tasks: dict[str, Any] = {}
+                for group_id, group in self.groups.items():
+                    layer_keys = []
+                    for layer_name in group.layer_names:
+                        if layer_name in self._layer_key:
+                            layer_keys.append(self._layer_key[layer_name])
+                    if not layer_keys:
+                        continue
+                    block_ids, block_hashes = request.for_group(group_id)
+                    if not block_ids:
+                        continue
+                    tasks.update(
+                        self._store().get(
+                            block_indices=block_ids,
+                            block_hashs=block_hashes,
+                            layer_names=layer_keys,
+                            description=req_id,
+                            label=group.label,
+                            priorities=priorities,
+                            bundle_id=load_bundle_id,
+                        )
+                    )
+                self._pending_load_tasks[req_id] = tasks
+                self._pending_load_layers[req_id] = prefetch_layers
+                if has_remaining_layers:
+                    self._load_bundle_ids[req_id] = load_bundle_id
+        else:
+            ordered_group_ids: list[int] = []
             for group_id, group in self.groups.items():
-                if not group.layer_names:
-                    continue
-                block_ids, block_hashes = request.for_group(group_id)
-                tasks.update(self._store().get(
-                    block_indices=block_ids,
-                    block_hashs=block_hashes,
-                    layer_names=[self._layer_key[ln] for ln in group.layer_names],
-                    description=req_id,
-                    label=group.label,
-                    priorities=priorities,
-                    bundle_id=load_bundle_id,
-                ))
-            self._pending_load_tasks[req_id] = tasks
-            self._pending_load_layers[req_id] = prefetch_layers
-            if has_remaining_layers:
-                self._load_bundle_ids[req_id] = load_bundle_id
+                if group.is_mamba:
+                    ordered_group_ids.append(group_id)
+            for group_id, group in self.groups.items():
+                if not group.is_mamba:
+                    ordered_group_ids.append(group_id)
+
+            for req_id, request in async_reqs:
+                prefetch_layers = request.async_load_layers
+                if prefetch_layers >= 0:
+                    prefetch_layers += self.num_hookless_layers
+                    if prefetch_layers >= len(self._layer_names):
+                        prefetch_layers = -1
+                priorities = {}
+                has_remaining_layers = False
+                for layer_index, layer_name in enumerate(self._layer_names):
+                    if prefetch_layers == -1 or layer_index < prefetch_layers:
+                        priorities[self._layer_key[layer_name]] = LOAD_PRIORITY_P1
+                    else:
+                        priorities[self._layer_key[layer_name]] = LOAD_PRIORITY_P2
+                        has_remaining_layers = True
+                load_bundle_id = 0
+                if has_remaining_layers:
+                    load_bundle_id = self._next_load_bundle_id
+                    self._next_load_bundle_id += 1
+                tasks = {}
+                for group_id in ordered_group_ids:
+                    group = self.groups[group_id]
+                    layer_keys = []
+                    for layer_name in group.layer_names:
+                        if layer_name in self._layer_key:
+                            layer_keys.append(self._layer_key[layer_name])
+                    if not layer_keys:
+                        continue
+                    block_ids, block_hashes = request.for_group(group_id)
+                    if not block_ids:
+                        continue
+                    tasks.update(
+                        self._store().get(
+                            block_indices=block_ids,
+                            block_hashs=block_hashes,
+                            layer_names=layer_keys,
+                            description=req_id,
+                            label=group.label,
+                            priorities=priorities,
+                            bundle_id=load_bundle_id,
+                            xfer_priority=LOAD_PRIORITY_P1,
+                        )
+                    )
+                self._pending_load_tasks[req_id] = tasks
+                self._pending_load_layers[req_id] = prefetch_layers
+                if has_remaining_layers:
+                    self._load_bundle_ids[req_id] = load_bundle_id
+
+            for req_id in metadata.reqs_to_promote:
+                if (
+                    req_id in self._pending_load_tasks
+                    and req_id not in self._deferred_finished_req_ids
+                ):
+                    self._promote_requested.add(req_id)
 
     def wait_for_layer_load(self, layer_name: str) -> None:
-        if not self._active_promoted_tasks:
+        if not self._current_get_tasks and not self._active_promoted_tasks:
             return
         # Draft (MTP) layers are not registered.
         if layer_name not in self._layer_key:
             return
 
         layer_keys = [self._layer_key[layer_name]]
+
+        if self._current_get_tasks:
+            success = self._store().get_wait(
+                get_results=self._current_get_tasks,
+                layer_names=layer_keys,
+            )
+            if not success:
+                raise RuntimeError(
+                    f"Failed to load KV cache for layer {layer_name}"
+                )
 
         # Wait for the remaining layers of early-promoted async loads. Their
         # first N layers were already finalized in get_finished(); waiting on an
@@ -822,6 +1429,7 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
                 )
 
         if layer_name == self._last_layer_name:
+            self._current_get_tasks = None
             self._active_promoted_tasks = {}
 
     def save_kv_layer(
@@ -878,33 +1486,37 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
     def get_finished(
         self, finished_req_ids: set[str]
     ) -> tuple[Optional[set[str]], Optional[set[str]]]:
+        self._deferred_finished_req_ids.update(finished_req_ids)
+        self._promote_requested.difference_update(finished_req_ids)
+
         # Poll asynchronous load tasks submitted in start_load_kv().
         finished_recving: set[str] = set()
         for req_id in list(self._pending_load_tasks.keys()):
+            if req_id in self._deferred_finished_req_ids:
+                continue
             tasks = self._pending_load_tasks[req_id]
+            if self.load_budget_mode != "off" and req_id not in self._promote_requested:
+                continue
             prefetch_layers = self._pending_load_layers[req_id]
             if prefetch_layers == -1:
-                # Require all layers before marking the load finished.
                 if self._store().get_wait(get_results=tasks, wait=False):
                     del self._pending_load_tasks[req_id]
                     del self._pending_load_layers[req_id]
+                    self._promote_requested.discard(req_id)
                     finished_recving.add(req_id)
             else:
-                # Include both the hookless prefix and the N hooked layers.
-                # Remaining layers are waited on-demand in wait_for_layer_load().
-                first_n_layers = [
-                    self._layer_key[name]
-                    for name in self._layer_names[:prefetch_layers]
-                ]
+                first_n_layers: list[str] = []
+                for name in self._layer_names[:prefetch_layers]:
+                    first_n_layers.append(self._layer_key[name])
                 if self._store().get_wait(
                     get_results=tasks, layer_names=first_n_layers, wait=False
                 ):
                     del self._pending_load_tasks[req_id]
                     del self._pending_load_layers[req_id]
+                    self._promote_requested.discard(req_id)
                     self._early_promoted_tasks[req_id] = tasks
                     finished_recving.add(req_id)
 
-        self._deferred_finished_req_ids.update(finished_req_ids)
         completed: set[str] = set()
 
         for req_id in self._deferred_finished_req_ids:

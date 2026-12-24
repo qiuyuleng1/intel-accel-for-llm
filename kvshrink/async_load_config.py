@@ -4,6 +4,7 @@
 """Configuration policy for KVShrink asynchronous KV loading."""
 
 import logging
+import math
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -24,7 +25,7 @@ class AsyncLoadLayerConfig:
     def select(self, concurrency: int) -> int:
         """Return the layer count selected for the request concurrency.
 
-        Zero means no hooked layers are prefetched; the load is still async.
+        A return value of zero selects synchronous loading for the request.
         """
         if not self.enabled:
             return 0
@@ -142,8 +143,9 @@ def build_async_load_layer_config(
 
     if not async_enabled:
         logger.warning(
-            "KVSHRINK_VLLM_KV_ASYNC_LOAD_ENABLED=0 selects no hooked "
-            "layers for early prefetch; loads remain async"
+            "Ignoring async load layer configuration because "
+            "KVSHRINK_VLLM_KV_ASYNC_LOAD_ENABLED=0 disables async "
+            "loading"
         )
         return AsyncLoadLayerConfig(enabled=False)
 
@@ -223,4 +225,190 @@ def load_async_load_layer_config_from_env(
         ),
         num_layers=num_layers,
         dynamic_map_configured=True,
+    )
+
+
+@dataclass(frozen=True)
+class LoadBudgetConfig:
+    mode: str
+    load_token_budget: int
+    prefetch_budget_ratio: float
+    sync_load_max_reqs: int
+    async_load_max_reqs: int
+    early_start_layers: int = -1
+
+
+def build_load_budget_config(
+    load_token_budget: int,
+    prefetch_budget_ratio: float,
+    load_token_budget_promote_cap: int = 0,
+    sync_load_max_reqs: int = 0,
+    async_load_max_reqs: int = 0,
+    early_start_layers: int = -1,
+    num_layers: Optional[int] = None,
+) -> LoadBudgetConfig:
+    if load_token_budget < 0:
+        raise ValueError(
+            "KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET must be >= 0, got "
+            f"{load_token_budget}"
+        )
+    if not math.isfinite(prefetch_budget_ratio) or prefetch_budget_ratio < 0.0:
+        raise ValueError(
+            "KVSHRINK_VLLM_KV_PREFETCH_BUDGET_RATIO must be a finite "
+            f"number >= 0, got {prefetch_budget_ratio}"
+        )
+    if load_token_budget_promote_cap not in (0, 1):
+        raise ValueError(
+            "KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET_PROMOTE_CAP must be 0 or 1, "
+            f"got {load_token_budget_promote_cap}"
+        )
+    if sync_load_max_reqs < 0:
+        raise ValueError(
+            "KVSHRINK_VLLM_KV_SYNC_LOAD_MAX_REQS must be >= 0, got "
+            f"{sync_load_max_reqs}"
+        )
+    if async_load_max_reqs < 0:
+        raise ValueError(
+            "KVSHRINK_VLLM_KV_ASYNC_LOAD_MAX_REQS must be >= 0, got "
+            f"{async_load_max_reqs}"
+        )
+    if early_start_layers != -1:
+        if early_start_layers < 1:
+            raise ValueError(
+                "KVSHRINK_VLLM_KV_EARLY_START_LAYERS must be -1 or >= 1, got "
+                f"{early_start_layers}"
+            )
+        if num_layers is not None and early_start_layers >= num_layers:
+            raise ValueError(
+                "KVSHRINK_VLLM_KV_EARLY_START_LAYERS must be -1 or in "
+                f"[1, {num_layers}), got {early_start_layers}"
+            )
+    token_mode_enabled = load_token_budget > 0
+    req_mode_enabled = sync_load_max_reqs > 0 or async_load_max_reqs > 0
+    if token_mode_enabled and req_mode_enabled:
+        raise ValueError(
+            "Cannot enable both KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET and "
+            "KVSHRINK_VLLM_KV_SYNC_LOAD_MAX_REQS / "
+            "KVSHRINK_VLLM_KV_ASYNC_LOAD_MAX_REQS"
+        )
+    if load_token_budget_promote_cap == 1 and not token_mode_enabled:
+        raise ValueError(
+            "KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET_PROMOTE_CAP=1 requires "
+            "KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET > 0"
+        )
+    if async_load_max_reqs > 0 and sync_load_max_reqs == 0:
+        raise ValueError(
+            "KVSHRINK_VLLM_KV_ASYNC_LOAD_MAX_REQS > 0 requires "
+            "KVSHRINK_VLLM_KV_SYNC_LOAD_MAX_REQS > 0"
+        )
+    if early_start_layers != -1 and not token_mode_enabled and not req_mode_enabled:
+        raise ValueError(
+            "KVSHRINK_VLLM_KV_EARLY_START_LAYERS requires "
+            "KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET > 0 or "
+            "KVSHRINK_VLLM_KV_SYNC_LOAD_MAX_REQS > 0"
+        )
+    if early_start_layers != -1 and token_mode_enabled and prefetch_budget_ratio == 0.0:
+        raise ValueError(
+            "KVSHRINK_VLLM_KV_EARLY_START_LAYERS requires "
+            "KVSHRINK_VLLM_KV_PREFETCH_BUDGET_RATIO > 0"
+        )
+    if early_start_layers != -1 and req_mode_enabled and async_load_max_reqs == 0:
+        raise ValueError(
+            "KVSHRINK_VLLM_KV_EARLY_START_LAYERS requires "
+            "KVSHRINK_VLLM_KV_ASYNC_LOAD_MAX_REQS > 0"
+        )
+
+    if token_mode_enabled:
+        mode = (
+            "token_budget_capped"
+            if load_token_budget_promote_cap == 1
+            else "token_budget"
+        )
+        logger.warning(
+            "Ignoring KVSHRINK_VLLM_KV_ASYNC_LOAD_* because "
+            "KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET=%d enables %s mode",
+            load_token_budget,
+            mode,
+        )
+    elif req_mode_enabled:
+        mode = "req_concurrency"
+        logger.warning(
+            "Ignoring KVSHRINK_VLLM_KV_ASYNC_LOAD_* because "
+            "KVSHRINK_VLLM_KV_SYNC_LOAD_MAX_REQS=%d, "
+            "KVSHRINK_VLLM_KV_ASYNC_LOAD_MAX_REQS=%d enables %s mode",
+            sync_load_max_reqs,
+            async_load_max_reqs,
+            mode,
+        )
+    else:
+        mode = "off"
+
+    return LoadBudgetConfig(
+        mode=mode,
+        load_token_budget=load_token_budget,
+        prefetch_budget_ratio=prefetch_budget_ratio,
+        sync_load_max_reqs=sync_load_max_reqs,
+        async_load_max_reqs=async_load_max_reqs,
+        early_start_layers=early_start_layers,
+    )
+
+
+def load_load_budget_config_from_env(
+    environ: Mapping[str, str] | None = None,
+    num_layers: Optional[int] = None,
+) -> LoadBudgetConfig:
+    source = os.environ if environ is None else environ
+
+    def required(name: str) -> str:
+        try:
+            value = source[name]
+        except KeyError as error:
+            raise ValueError(
+                f"{name} must be set; source setvars.sh before starting vLLM"
+            ) from error
+        if not value:
+            raise ValueError(f"{name} must not be empty")
+        return value
+
+    def required_int(name: str) -> int:
+        value = required(name)
+        try:
+            return int(value)
+        except ValueError as error:
+            raise ValueError(f"{name} must be an integer, got {value!r}") from error
+
+    def required_float(name: str) -> float:
+        value = required(name)
+        try:
+            return float(value)
+        except ValueError as error:
+            raise ValueError(f"{name} must be a float, got {value!r}") from error
+
+    early_start_text = source.get("KVSHRINK_VLLM_KV_EARLY_START_LAYERS", "-1")
+    if not early_start_text:
+        raise ValueError("KVSHRINK_VLLM_KV_EARLY_START_LAYERS must not be empty")
+    try:
+        early_start_layers = int(early_start_text)
+    except ValueError as error:
+        raise ValueError(
+            "KVSHRINK_VLLM_KV_EARLY_START_LAYERS must be an integer, got "
+            f"{early_start_text!r}"
+        ) from error
+
+    return build_load_budget_config(
+        load_token_budget=required_int("KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET"),
+        prefetch_budget_ratio=required_float(
+            "KVSHRINK_VLLM_KV_PREFETCH_BUDGET_RATIO"
+        ),
+        load_token_budget_promote_cap=required_int(
+            "KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET_PROMOTE_CAP"
+        ),
+        sync_load_max_reqs=required_int(
+            "KVSHRINK_VLLM_KV_SYNC_LOAD_MAX_REQS"
+        ),
+        async_load_max_reqs=required_int(
+            "KVSHRINK_VLLM_KV_ASYNC_LOAD_MAX_REQS"
+        ),
+        early_start_layers=early_start_layers,
+        num_layers=num_layers,
     )

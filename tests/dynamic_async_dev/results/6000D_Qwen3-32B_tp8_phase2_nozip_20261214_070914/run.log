@@ -1,0 +1,272 @@
+===========================================================
+6000D TP8 Qwen3-32B 32k Scheduler Sweep (nozip + DSA)
+  MODEL=/media/model-space/Qwen3-32B TP_SIZE=8 CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7
+  GPU_MEM_UTIL=0.9 MAX_MODEL_LEN=32768 PORT=8180
+  CONFIGS=[budget_64k_prefetch_2x budget_64k_prefetch_1x budget_64k_prefetch_0 dynamic_async_default sync_unlimited]
+  INPUT_LEN=32000 OUTPUT_LEN=128 CONCURRENCIES=[1 8 16 32 48] HIT_RATES=[80 95 100]
+  NUM_PROMPTS_BY_CONCURRENCY=[1:8 8:24 16:32 32:64 48:96] NUM_WARMUPS=2
+  IAXL_DDR_POOL_TOTAL_SIZE_GB=680 IAXL_SCRATCH_POOL_SIZE_GB=8
+  RESULTS_DIR=tests/dynamic_async_dev/results/6000D_Qwen3-32B_tp8_phase2_nozip_20261214_070914
+===========================================================
+kernel.numa_balancing = 0
+KVShrink CPU rank 0: GPU=0 PCI=00000000:38:00.0 NUMA=0 CPUs=0-15
+KVShrink CPU rank 1: GPU=1 PCI=00000000:3A:00.0 NUMA=0 CPUs=16-31
+KVShrink CPU rank 2: GPU=2 PCI=00000000:48:00.0 NUMA=0 CPUs=32-47
+KVShrink CPU rank 3: GPU=3 PCI=00000000:49:00.0 NUMA=0 CPUs=48-63
+KVShrink CPU rank 4: GPU=4 PCI=00000000:B8:00.0 NUMA=1 CPUs=64-79
+KVShrink CPU rank 5: GPU=5 PCI=00000000:B9:00.0 NUMA=1 CPUs=80-95
+KVShrink CPU rank 6: GPU=6 PCI=00000000:C8:00.0 NUMA=1 CPUs=96-111
+KVShrink CPU rank 7: GPU=7 PCI=00000000:C9:00.0 NUMA=1 CPUs=112-127
+KVShrink GPU rank 0: index=0 pci=00000000:38:00.0 numa=0
+KVShrink GPU rank 0: DSA=dsa0 WQ=wq0.0
+KVShrink GPU rank 1: index=1 pci=00000000:3A:00.0 numa=0
+KVShrink GPU rank 1: DSA=dsa2 WQ=wq2.0
+KVShrink GPU rank 2: index=2 pci=00000000:48:00.0 numa=0
+KVShrink GPU rank 2: DSA=dsa4 WQ=wq4.0
+KVShrink GPU rank 3: index=3 pci=00000000:49:00.0 numa=0
+KVShrink GPU rank 3: DSA=dsa6 WQ=wq6.0
+KVShrink GPU rank 4: index=4 pci=00000000:B8:00.0 numa=1
+KVShrink GPU rank 4: DSA=dsa8 WQ=wq8.0
+KVShrink GPU rank 5: index=5 pci=00000000:B9:00.0 numa=1
+KVShrink GPU rank 5: DSA=dsa10 WQ=wq10.0
+KVShrink GPU rank 6: index=6 pci=00000000:C8:00.0 numa=1
+KVShrink GPU rank 6: DSA=dsa12 WQ=wq12.0
+KVShrink GPU rank 7: index=7 pci=00000000:C9:00.0 numa=1
+KVShrink GPU rank 7: DSA=dsa14 WQ=wq14.0
+OpenMP configuration:
+  rank CPU counts=16,16,16,16,16,16,16,16
+  IAXL_QAT_INSTANCE_NUM=0
+  IAXL_IAA_INSTANCE_NUM=0
+  IAXL_CPU_ZIP_THREADS=0
+  IAXL_RESERVED_CPU_NUM=4
+  IAXL_OMP_THREAD_NUM=4
+  IAXL_USE_OMP=1
+[kv_xfer] copy_chunks_batch: contiguous block size = 4096.00 KB, blocks = 8
+[kv_xfer] copy_chunks_batch: contiguous block size = 4096.00 KB, blocks = 8
+[kv_xfer] copy_chunks_batch: contiguous block size = 4096.00 KB, blocks = 8
+[kv_xfer] copy_chunks_batch: contiguous block size = 4096.00 KB, blocks = 8
+dsa_init: mapped 1 WQ(s) from $IAXL_DSA_WQS (first wq0.0), max_transfer_size=2147483648, max_batch_size=1024
+[kv_xfer] copy_chunks_batch H2D: using Intel DSA backend
+dsa_init: mapped 1 WQ(s) from $IAXL_DSA_WQS (first wq6.0), max_transfer_size=2147483648, max_batch_size=1024
+[kv_xfer] copy_chunks_batch H2D: using Intel DSA backend
+dsa_init: mapped 1 WQ(s) from $IAXL_DSA_WQS (first wq4.0), max_transfer_size=2147483648, max_batch_size=1024
+[kv_xfer] copy_chunks_batch H2D: using Intel DSA backend
+dsa_init: mapped 1 WQ(s) from $IAXL_DSA_WQS (first wq2.0), max_transfer_size=2147483648, max_batch_size=1024
+[kv_xfer] copy_chunks_batch H2D: using Intel DSA backend
+[kv_xfer] copy_chunks_batch D2H: using Intel DSA backend
+[kv_xfer] copy_chunks_batch D2H: using Intel DSA backend
+[kv_xfer] copy_chunks_batch D2H: using Intel DSA backend
+[kv_xfer] copy_chunks_batch D2H: using Intel DSA backend
+[accel_auto_config] DSA crossover H2D 128 KB, D2H 128 KB (0 = DSA faster up to 4096 KB), 4 of 8 workers (socket 0), 4.5 s
+[accel_auto_config] done in 5.4 s
+vLLM configuration:
+  MODEL=/media/model-space/Qwen3-32B
+  TP_SIZE=8
+  DP_SIZE=1
+  IAXL_KV_COMPRESSION=0
+  IAXL_QAT_ZIP_ENABLE=0
+  IAXL_IAA_ZIP_ENABLE=0
+  IAXL_CPU_ZIP_ENABLE=0
+  IAXL_DSA_GD_ENABLE=1
+  IAXL_DSA_H2D_CROSSOVER_KB=128
+  IAXL_DSA_D2H_CROSSOVER_KB=128
+  IAXL_ZIP_SEGMENT_SIZE_KB=unset
+  VLLM_CPU_OMP_THREADS_BIND=0-15|16-31|32-47|48-63|64-79|80-95|96-111|112-127
+  KVSHRINK_CPU_OMP_THREADS_BIND=0-15|16-31|32-47|48-63|64-79|80-95|96-111|112-127
+  KVSHRINK_QAT_DEVICES=disabled
+  KVSHRINK_DSA_DEVICES=wq0.0|wq2.0|wq4.0|wq6.0|wq8.0|wq10.0|wq12.0|wq14.0
+  KVSHRINK_VLLM_KV_ASYNC_LOAD_ENABLED=0
+  KVSHRINK_VLLM_KV_ASYNC_LOAD_LAYERS=-1
+  KVSHRINK_VLLM_KV_ASYNC_LOAD_LAYERS_DYNAMIC=0
+  KVSHRINK_VLLM_KV_ASYNC_LOAD_LAYERS_DYNAMIC_MAP=0-3:0,4-6:8,7-:16
+  KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET=0
+  KVSHRINK_VLLM_KV_PREFETCH_BUDGET_RATIO=2.0
+Calibrated once: H2D=128 D2H=128
+
+### CONFIG=budget_64k_prefetch_2x ASYNC=0 MAX_PREFILL_REQS=0 LOAD_TOKEN_BUDGET=0 CONNECTOR_LOAD_BUDGET=65536 PREFETCH_RATIO=2.0
+    serve pid=2458812 log=tests/dynamic_async_dev/results/6000D_Qwen3-32B_tp8_phase2_nozip_20261214_070914/budget_64k_prefetch_2x/serve.log
+    serve ready after 225s
+    kv_cache_tokens=2113888 max_concurrency_reported=65.80
+    Running correctness & external KV hit gate...
+Correctness check: prompt_tokens=5475, max_warm_external_tokens=5472, cold_ms=62906.81, warm_ms=1042.79, exact_match=True
+Warm output: 'The telemetry gateway runs on port 9443, the primary storage cluster is codenamed Nebula-7, and the failover region is Zurich-West.\nAnswer: The telemetry gateway runs on port 9443, the primary storage cluster is codenamed Nebula-7, and the fail'
+PASS: KVShrink hit and output correctness verified.
+--- [1/75] budget_64k_prefetch_2x_tp8_in32000_con1_hit80 prompts=8 warmups=2 seed=40090
+    [1/75] budget_64k_prefetch_2x,0,0,65536,8,32000,128,1,80,8,40090,65.80,8,26.593,0.301,38.506,9665.103,1098.725,1223.801,1230.533,17.52,17.516,17.554,0,243168,10,9,27019,2.52,85.00,0.996,0,0,0,0,0.0,0.0
+--- [2/75] budget_64k_prefetch_2x_tp8_in32000_con1_hit95 prompts=8 warmups=2 seed=40105
+    [2/75] budget_64k_prefetch_2x,0,0,65536,8,32000,128,1,95,8,40105,65.80,8,21.19,0.378,48.325,12129.499,426.549,452.425,455.585,17.496,17.497,17.505,0,276768,10,9,30752,3.84,85.00,0.996,0,0,0,0,0.0,0.0
+--- [3/75] budget_64k_prefetch_2x_tp8_in32000_con1_hit100 prompts=8 warmups=2 seed=40110
+    [3/75] budget_64k_prefetch_2x,0,0,65536,8,32000,128,1,100,8,40110,65.80,8,19.642,0.407,52.132,13085.14,230.855,229.867,234.581,17.513,17.508,17.533,0,287856,10,9,31984,4.82,85.00,0.996,0,0,0,0,0.0,0.0
+--- [4/75] budget_64k_prefetch_2x_tp8_in32000_con8_hit80 prompts=24 warmups=2 seed=40160
+    [4/75] budget_64k_prefetch_2x,0,0,65536,8,32000,128,8,80,24,40160,65.80,24,35.445,0.677,86.669,21753.828,4023.978,3528.123,6996.268,60.978,66.899,83.815,0,637168,26,25,25487,10.29,85.00,0.996,0,0,0,0,0.0,0.0
+--- [5/75] budget_64k_prefetch_2x_tp8_in32000_con8_hit95 prompts=24 warmups=2 seed=40175
+    [5/75] budget_64k_prefetch_2x,0,0,65536,8,32000,128,8,95,24,40175,65.80,24,16.519,1.453,185.964,46676.846,1742.171,1736.452,2619.365,29.514,29.881,39.641,0,747552,26,25,29902,12.39,85.00,0.996,0,0,0,0,0.0,0.0
+--- [6/75] budget_64k_prefetch_2x_tp8_in32000_con8_hit100 prompts=24 warmups=2 seed=40180
+    [6/75] budget_64k_prefetch_2x,0,0,65536,8,32000,128,8,100,24,40180,65.80,24,11.852,2.025,259.199,65058.952,536.646,527.315,1106.77,26.384,26.073,28.455,0,784000,26,25,31360,13.37,85.00,0.996,0,0,0,0,0.0,0.0
+--- [7/75] budget_64k_prefetch_2x_tp8_in32000_con16_hit80 prompts=32 warmups=2 seed=40240
+    [7/75] budget_64k_prefetch_2x,0,0,65536,8,32000,128,16,80,32,40240,65.80,32,44.361,0.721,92.333,23175.595,6275.857,3578.043,16220.536,123.897,147.115,160.611,0,841968,34,33,25514,20.41,85.00,0.996,0,0,0,0,0.0,0.0
+--- [8/75] budget_64k_prefetch_2x_tp8_in32000_con16_hit95 prompts=32 warmups=2 seed=40255
+    [8/75] budget_64k_prefetch_2x,0,0,65536,8,32000,128,16,95,32,40255,65.80,32,18.854,1.697,217.244,54528.216,2820.331,2442.768,5378.782,51.6,49.922,68.722,0,990720,34,33,30022,22.90,85.00,0.996,0,0,0,0,0.0,0.0
+--- [9/75] budget_64k_prefetch_2x_tp8_in32000_con16_hit100 prompts=32 warmups=2 seed=40260
+    [9/75] budget_64k_prefetch_2x,0,0,65536,8,32000,128,16,100,32,40260,65.80,32,11.834,2.704,346.115,86874.916,888.88,727.926,2128.145,38.309,38.87,42.046,0,1039872,34,33,31511,23.88,85.00,0.996,0,0,0,0,0.0,0.0
+--- [10/75] budget_64k_prefetch_2x_tp8_in32000_con32_hit80 prompts=64 warmups=2 seed=40400
+    [10/75] budget_64k_prefetch_2x,0,0,65536,8,32000,128,32,80,64,40400,65.80,64,95.691,0.669,85.609,21487.899,11144.881,2934.366,35493.026,285.481,338.728,372.175,0,1661168,66,65,25556,37.18,85.00,0.996,0,0,0,0,0.0,0.0
+--- [11/75] budget_64k_prefetch_2x_tp8_in32000_con32_hit95 prompts=64 warmups=2 seed=40415
+    [11/75] budget_64k_prefetch_2x,0,0,65536,8,32000,128,32,95,64,40415,65.80,64,35.697,1.793,229.485,57600.809,5292.665,4982.008,10739.224,98.03,100.446,130.274,0,1963568,66,65,30209,41.22,85.00,0.996,0,0,0,0,0.0,0.0
+--- [12/75] budget_64k_prefetch_2x_tp8_in32000_con32_hit100 prompts=64 warmups=2 seed=40420
+    [12/75] budget_64k_prefetch_2x,0,0,65536,8,32000,128,32,100,64,40420,65.80,64,20.691,3.093,395.92,99375.855,1603.604,841.313,4643.553,66.191,68.791,74.969,0,2063360,66,65,31744,42.20,85.00,0.996,0,0,0,0,0.0,0.0
+--- [13/75] budget_64k_prefetch_2x_tp8_in32000_con48_hit80 prompts=96 warmups=2 seed=40560
+    [13/75] budget_64k_prefetch_2x,0,0,65536,8,32000,128,48,80,96,40560,65.80,96,147.41,0.651,83.359,20923.172,17610.04,4638.677,57150.18,435.273,518.254,566.238,0,2480368,98,97,25571,61.76,85.00,0.996,0,0,0,0,0.0,0.0
+--- [14/75] budget_64k_prefetch_2x_tp8_in32000_con48_hit95 prompts=96 warmups=2 seed=40575
+    [14/75] budget_64k_prefetch_2x,0,0,65536,8,32000,128,48,95,96,40575,65.80,96,53.639,1.79,229.086,57500.699,7139.872,5881.385,16730.665,153.516,170.694,196.861,0,2936352,98,97,30272,67.35,85.00,0.996,0,0,0,0,0.0,0.0
+--- [15/75] budget_64k_prefetch_2x_tp8_in32000_con48_hit100 prompts=96 warmups=2 seed=40580
+    [15/75] budget_64k_prefetch_2x,0,0,65536,8,32000,128,48,100,96,40580,65.80,96,30.04,3.196,409.049,102671.288,2260.62,721.778,6635.717,96.15,100.772,113.248,0,3086848,98,97,31823,68.33,85.00,0.996,0,0,0,0,0.0,0.0
+    serve stopped after 14s + 10s settle
+
+### CONFIG=budget_64k_prefetch_1x ASYNC=0 MAX_PREFILL_REQS=0 LOAD_TOKEN_BUDGET=0 CONNECTOR_LOAD_BUDGET=65536 PREFETCH_RATIO=1.0
+    serve pid=2469392 log=tests/dynamic_async_dev/results/6000D_Qwen3-32B_tp8_phase2_nozip_20261214_070914/budget_64k_prefetch_1x/serve.log
+    serve ready after 120s
+    kv_cache_tokens=2116448 max_concurrency_reported=65.88
+--- [16/75] budget_64k_prefetch_1x_tp8_in32000_con1_hit80 prompts=8 warmups=2 seed=40090
+    [16/75] budget_64k_prefetch_1x,0,0,65536,8,32000,128,1,80,8,40090,65.88,8,26.631,0.3,38.452,9651.355,1102.384,1226.856,1231.527,17.529,17.523,17.567,0,243168,10,9,27019,2.35,85.00,0.996,0,0,0,0,0.0,0.0
+--- [17/75] budget_64k_prefetch_1x_tp8_in32000_con1_hit95 prompts=8 warmups=2 seed=40105
+    [17/75] budget_64k_prefetch_1x,0,0,65536,8,32000,128,1,95,8,40105,65.88,8,21.202,0.377,48.298,12122.708,424.153,449.725,451.321,17.526,17.525,17.544,0,276768,10,9,30752,3.67,85.00,0.996,0,0,0,0,0.0,0.0
+--- [18/75] budget_64k_prefetch_1x_tp8_in32000_con1_hit100 prompts=8 warmups=2 seed=40110
+    [18/75] budget_64k_prefetch_1x,0,0,65536,8,32000,128,1,100,8,40110,65.88,8,19.749,0.405,51.85,13014.373,241.952,241.964,242.773,17.531,17.523,17.55,0,287856,10,9,31984,4.65,85.00,0.996,0,0,0,0,0.0,0.0
+--- [19/75] budget_64k_prefetch_1x_tp8_in32000_con8_hit80 prompts=24 warmups=2 seed=40160
+    [19/75] budget_64k_prefetch_1x,0,0,65536,8,32000,128,8,80,24,40160,65.88,24,35.507,0.676,86.519,21716.28,4026.26,3537.42,6987.483,61.121,67.159,83.98,0,637168,26,25,25487,10.13,85.00,0.996,0,0,0,0,0.0,0.0
+--- [20/75] budget_64k_prefetch_1x_tp8_in32000_con8_hit95 prompts=24 warmups=2 seed=40175
+    [20/75] budget_64k_prefetch_1x,0,0,65536,8,32000,128,8,95,24,40175,65.88,24,16.735,1.434,183.563,46074.366,1785.1,2358.629,2660.242,29.731,25.361,40.467,0,747552,26,25,29902,12.22,85.00,0.996,0,0,0,0,0.0,0.0
+--- [21/75] budget_64k_prefetch_1x_tp8_in32000_con8_hit100 prompts=24 warmups=2 seed=40180
+    [21/75] budget_64k_prefetch_1x,0,0,65536,8,32000,128,8,100,24,40180,65.88,24,12.035,1.994,255.26,64070.226,575.926,572.644,1151.623,26.567,26.373,28.885,0,784000,26,25,31360,13.20,85.00,0.996,0,0,0,0,0.0,0.0
+--- [22/75] budget_64k_prefetch_1x_tp8_in32000_con16_hit80 prompts=32 warmups=2 seed=40240
+    [22/75] budget_64k_prefetch_1x,0,0,65536,8,32000,128,16,80,32,40240,65.88,32,44.225,0.724,92.617,23246.857,6685.764,4747.733,16080.049,120.129,138.705,160.023,0,841968,34,33,25514,20.25,85.00,0.996,0,0,0,0,0.0,0.0
+--- [23/75] budget_64k_prefetch_1x_tp8_in32000_con16_hit95 prompts=32 warmups=2 seed=40255
+    [23/75] budget_64k_prefetch_1x,0,0,65536,8,32000,128,16,95,32,40255,65.88,32,18.648,1.716,219.643,55130.435,2815.656,2709.616,5303.327,50.835,49.345,66.014,0,990720,34,33,30022,22.73,85.00,0.996,0,0,0,0,0.0,0.0
+--- [24/75] budget_64k_prefetch_1x_tp8_in32000_con16_hit100 prompts=32 warmups=2 seed=40260
+    [24/75] budget_64k_prefetch_1x,0,0,65536,8,32000,128,16,100,32,40260,65.88,32,11.908,2.687,343.969,86336.28,880.353,594.136,2225.999,37.998,38.664,42.156,0,1039872,34,33,31511,23.71,85.00,0.996,0,0,0,0,0.0,0.0
+--- [25/75] budget_64k_prefetch_1x_tp8_in32000_con32_hit80 prompts=64 warmups=2 seed=40400
+    [25/75] budget_64k_prefetch_1x,0,0,65536,8,32000,128,32,80,64,40400,65.88,64,95.691,0.669,85.609,21487.858,11127.61,2933.547,35456.622,285.611,338.646,372.366,0,1661168,66,65,25556,37.01,85.00,0.996,0,0,0,0,0.0,0.0
+--- [26/75] budget_64k_prefetch_1x_tp8_in32000_con32_hit95 prompts=64 warmups=2 seed=40415
+    [26/75] budget_64k_prefetch_1x,0,0,65536,8,32000,128,32,95,64,40415,65.88,64,35.84,1.786,228.57,57371.005,4732.234,4051.502,11239.909,102.83,112.091,130.483,0,1963568,66,65,30209,41.05,85.00,0.996,0,0,0,0,0.0,0.0
+--- [27/75] budget_64k_prefetch_1x_tp8_in32000_con32_hit100 prompts=64 warmups=2 seed=40420
+    [27/75] budget_64k_prefetch_1x,0,0,65536,8,32000,128,32,100,64,40420,65.88,64,20.678,3.095,396.161,99436.491,1550.762,628.632,4633.501,65.767,68.613,75.725,0,2063360,66,65,31744,42.03,85.00,0.996,0,0,0,0,0.0,0.0
+--- [28/75] budget_64k_prefetch_1x_tp8_in32000_con48_hit80 prompts=96 warmups=2 seed=40560
+    [28/75] budget_64k_prefetch_1x,0,0,65536,8,32000,128,48,80,96,40560,65.88,96,147.261,0.652,83.444,20944.368,16878.99,3087.201,57199.574,440.455,526.23,576.717,0,2480368,98,97,25571,61.59,85.00,0.996,0,0,0,0,0.0,0.0
+--- [29/75] budget_64k_prefetch_1x_tp8_in32000_con48_hit95 prompts=96 warmups=2 seed=40575
+    [29/75] budget_64k_prefetch_1x,0,0,65536,8,32000,128,48,95,96,40575,65.88,96,53.383,1.798,230.186,57776.673,6502.325,4823.369,16430.956,157.192,179.24,193.443,0,2936352,98,97,30272,67.18,85.00,0.996,0,0,0,0,0.0,0.0
+--- [30/75] budget_64k_prefetch_1x_tp8_in32000_con48_hit100 prompts=96 warmups=2 seed=40580
+    [30/75] budget_64k_prefetch_1x,0,0,65536,8,32000,128,48,100,96,40580,65.88,96,30.435,3.154,403.749,101340.908,2347.334,886.972,7668.759,95.973,101.126,113.341,0,3086848,98,97,31823,68.16,85.00,0.996,0,0,0,0,0.0,0.0
+    serve stopped after 14s + 10s settle
+
+### CONFIG=budget_64k_prefetch_0 ASYNC=0 MAX_PREFILL_REQS=0 LOAD_TOKEN_BUDGET=0 CONNECTOR_LOAD_BUDGET=65536 PREFETCH_RATIO=0.0
+    serve pid=2477526 log=tests/dynamic_async_dev/results/6000D_Qwen3-32B_tp8_phase2_nozip_20261214_070914/budget_64k_prefetch_0/serve.log
+    serve ready after 85s
+    kv_cache_tokens=2116448 max_concurrency_reported=65.88
+--- [31/75] budget_64k_prefetch_0_tp8_in32000_con1_hit80 prompts=8 warmups=2 seed=40090
+    [31/75] budget_64k_prefetch_0,0,0,65536,8,32000,128,1,80,8,40090,65.88,8,26.595,0.301,38.503,9664.365,1102.526,1226.706,1230.622,17.493,17.486,17.529,0,243168,10,9,27019,2.35,85.00,0.996,0,0,0,0,0.0,0.0
+--- [32/75] budget_64k_prefetch_0_tp8_in32000_con1_hit95 prompts=8 warmups=2 seed=40105
+    [32/75] budget_64k_prefetch_0,0,0,65536,8,32000,128,1,95,8,40105,65.88,8,21.165,0.378,48.382,12143.905,422.453,447.944,450.602,17.503,17.504,17.51,0,276768,10,9,30752,3.67,85.00,0.996,0,0,0,0,0.0,0.0
+--- [33/75] budget_64k_prefetch_0_tp8_in32000_con1_hit100 prompts=8 warmups=2 seed=40110
+    [33/75] budget_64k_prefetch_0,0,0,65536,8,32000,128,1,100,8,40110,65.88,8,19.726,0.406,51.912,13029.854,245.522,244.824,247.956,17.48,17.474,17.506,0,287856,10,9,31984,4.65,85.00,0.996,0,0,0,0,0.0,0.0
+--- [34/75] budget_64k_prefetch_0_tp8_in32000_con8_hit80 prompts=24 warmups=2 seed=40160
+    [34/75] budget_64k_prefetch_0,0,0,65536,8,32000,128,8,80,24,40160,65.88,24,37.783,0.635,81.307,20408.173,5807.516,6101.477,9330.461,53.274,50.879,90.538,0,637168,26,25,25487,10.13,85.00,0.996,0,0,0,0,0.0,0.0
+--- [35/75] budget_64k_prefetch_0_tp8_in32000_con8_hit95 prompts=24 warmups=2 seed=40175
+    [35/75] budget_64k_prefetch_0,0,0,65536,8,32000,128,8,95,24,40175,65.88,24,16.585,1.447,185.227,46491.982,1634.097,1715.375,2605.775,30.562,30.233,40.03,0,747552,26,25,29902,12.22,85.00,0.996,0,0,0,0,0.0,0.0
+--- [36/75] budget_64k_prefetch_0_tp8_in32000_con8_hit100 prompts=24 warmups=2 seed=40180
+    [36/75] budget_64k_prefetch_0,0,0,65536,8,32000,128,8,100,24,40180,65.88,24,12.25,1.959,250.768,62942.811,705.566,729.775,1118.948,26.413,26.12,29.65,0,784000,26,25,31360,13.20,85.00,0.996,0,0,0,0,0.0,0.0
+--- [37/75] budget_64k_prefetch_0_tp8_in32000_con16_hit80 prompts=32 warmups=2 seed=40240
+    [37/75] budget_64k_prefetch_0,0,0,65536,8,32000,128,16,80,32,40240,65.88,32,47.91,0.668,85.494,21459.016,8991.805,8360.952,18191.771,117.283,120.785,170.566,0,841968,34,33,25514,20.25,85.00,0.996,0,0,0,0,0.0,0.0
+--- [38/75] budget_64k_prefetch_0_tp8_in32000_con16_hit95 prompts=32 warmups=2 seed=40255
+    [38/75] budget_64k_prefetch_0,0,0,65536,8,32000,128,16,95,32,40255,65.88,32,18.558,1.724,220.715,55399.445,2468.704,2478.383,4848.486,53.262,53.497,67.468,0,990736,34,33,30022,22.73,85.00,0.996,0,0,0,0,0.0,0.0
+--- [39/75] budget_64k_prefetch_0_tp8_in32000_con16_hit100 prompts=32 warmups=2 seed=40260
+    [39/75] budget_64k_prefetch_0,0,0,65536,8,32000,128,16,100,32,40260,65.88,32,12.529,2.554,326.93,82059.445,1121.502,1022.035,2288.813,40.064,40.398,45.611,0,1039872,34,33,31511,23.71,85.00,0.996,0,0,0,0,0.0,0.0
+--- [40/75] budget_64k_prefetch_0_tp8_in32000_con32_hit80 prompts=64 warmups=2 seed=40400
+    [40/75] budget_64k_prefetch_0,0,0,65536,8,32000,128,32,80,64,40400,65.88,64,96.097,0.666,85.248,21397.131,14091.81,8672.554,38379.777,265.953,321.784,353.189,0,1661168,66,65,25556,37.01,85.00,0.996,0,0,0,0,0.0,0.0
+--- [41/75] budget_64k_prefetch_0_tp8_in32000_con32_hit95 prompts=64 warmups=2 seed=40415
+    [41/75] budget_64k_prefetch_0,0,0,65536,8,32000,128,32,95,64,40415,65.88,64,33.781,1.895,242.5,60867.527,4013.886,2726.837,9891.742,100.472,111.127,123.394,0,1963568,66,65,30209,41.05,85.00,0.996,0,0,0,0,0.0,0.0
+--- [42/75] budget_64k_prefetch_0_tp8_in32000_con32_hit100 prompts=64 warmups=2 seed=40420
+    [42/75] budget_64k_prefetch_0,0,0,65536,8,32000,128,32,100,64,40420,65.88,64,20.966,3.053,390.728,98072.845,1749.973,1087.878,4284.7,67.766,71.169,75.501,0,2063360,66,65,31744,42.03,85.00,0.996,0,0,0,0,0.0,0.0
+--- [43/75] budget_64k_prefetch_0_tp8_in32000_con48_hit80 prompts=96 warmups=2 seed=40560
+    [43/75] budget_64k_prefetch_0,0,0,65536,8,32000,128,48,80,96,40560,65.88,96,146.903,0.653,83.647,20995.363,19573.419,7298.671,58373.199,421.665,518.998,541.579,0,2480368,98,97,25571,61.59,85.00,0.996,0,0,0,0,0.0,0.0
+--- [44/75] budget_64k_prefetch_0_tp8_in32000_con48_hit95 prompts=96 warmups=2 seed=40575
+    [44/75] budget_64k_prefetch_0,0,0,65536,8,32000,128,48,95,96,40575,65.88,96,51.862,1.851,236.938,59471.349,5688.442,3128.186,15199.653,157.693,178.404,188.494,0,2936352,98,97,30272,67.18,85.00,0.996,0,0,0,0,0.0,0.0
+--- [45/75] budget_64k_prefetch_0_tp8_in32000_con48_hit100 prompts=96 warmups=2 seed=40580
+    [45/75] budget_64k_prefetch_0,0,0,65536,8,32000,128,48,100,96,40580,65.88,96,30.491,3.148,402.999,101152.676,2549.466,1204.417,6841.034,98.258,106.119,110.718,0,3086848,98,97,31823,68.16,85.00,0.996,0,0,0,0,0.0,0.0
+    serve stopped after 12s + 10s settle
+
+### CONFIG=dynamic_async_default ASYNC=1 MAX_PREFILL_REQS=0 LOAD_TOKEN_BUDGET=0 CONNECTOR_LOAD_BUDGET=0 PREFETCH_RATIO=2.0
+    serve pid=2489023 log=tests/dynamic_async_dev/results/6000D_Qwen3-32B_tp8_phase2_nozip_20261214_070914/dynamic_async_default/serve.log
+    serve ready after 85s
+    kv_cache_tokens=2116448 max_concurrency_reported=65.88
+--- [46/75] dynamic_async_default_tp8_in32000_con1_hit80 prompts=8 warmups=2 seed=40090
+    [46/75] dynamic_async_default,1,0,0,8,32000,128,1,80,8,40090,65.88,8,26.723,0.299,38.319,9618.081,1121.334,1244.826,1249.864,17.47,17.467,17.505,0,243168,10,9,27019,2.35,85.00,0.996,0,0,0,0,0.0,0.0
+--- [47/75] dynamic_async_default_tp8_in32000_con1_hit95 prompts=8 warmups=2 seed=40105
+    [47/75] dynamic_async_default,1,0,0,8,32000,128,1,95,8,40105,65.88,8,21.313,0.375,48.046,12059.456,442.137,465.708,471.025,17.494,17.494,17.507,0,276768,10,9,30752,3.67,85.00,0.996,0,0,0,0,0.0,0.0
+--- [48/75] dynamic_async_default_tp8_in32000_con1_hit100 prompts=8 warmups=2 seed=40110
+    [48/75] dynamic_async_default,1,0,0,8,32000,128,1,100,8,40110,65.88,8,19.882,0.402,51.503,12927.333,271.273,274.143,275.997,17.431,17.4,17.503,0,287856,10,9,31984,4.65,85.00,0.996,0,0,0,0,0.0,0.0
+--- [49/75] dynamic_async_default_tp8_in32000_con8_hit80 prompts=24 warmups=2 seed=40160
+    [49/75] dynamic_async_default,1,0,0,8,32000,128,8,80,24,40160,65.88,24,38.01,0.631,80.821,20286.093,5677.06,5660.795,9934.412,54.884,53.819,91.789,0,637168,26,25,25487,10.13,85.00,0.996,0,0,0,0,0.0,0.0
+--- [50/75] dynamic_async_default_tp8_in32000_con8_hit95 prompts=24 warmups=2 seed=40175
+    [50/75] dynamic_async_default,1,0,0,8,32000,128,8,95,24,40175,65.88,24,16.719,1.435,183.74,46118.744,1733.15,1814.581,2696.277,30.103,29.822,40.153,0,747552,26,25,29902,12.22,85.00,0.996,0,0,0,0,0.0,0.0
+--- [51/75] dynamic_async_default_tp8_in32000_con8_hit100 prompts=24 warmups=2 seed=40180
+    [51/75] dynamic_async_default,1,0,0,8,32000,128,8,100,24,40180,65.88,24,11.626,2.064,264.233,66322.45,585.36,469.519,1161.865,25.29,25.443,26.94,0,784000,26,25,31360,13.20,85.00,0.996,0,0,0,0,0.0,0.0
+--- [52/75] dynamic_async_default_tp8_in32000_con16_hit80 prompts=32 warmups=2 seed=40240
+    [52/75] dynamic_async_default,1,0,0,8,32000,128,16,80,32,40240,65.88,32,48.339,0.662,84.735,21268.439,10571.532,10991.854,18681.301,106.412,104.967,172.848,0,841968,34,33,25514,20.25,85.00,0.996,0,0,0,1642,3.9,2313.2
+--- [53/75] dynamic_async_default_tp8_in32000_con16_hit95 prompts=32 warmups=2 seed=40255
+    [53/75] dynamic_async_default,1,0,0,8,32000,128,16,95,32,40255,65.88,32,19.103,1.675,214.422,53819.893,3344.21,3490.564,5242.583,48.559,47.428,69.403,0,990720,34,33,30022,22.73,85.00,0.996,0,0,0,0,0.0,0.0
+--- [54/75] dynamic_async_default_tp8_in32000_con16_hit100 prompts=32 warmups=2 seed=40260
+    [54/75] dynamic_async_default,1,0,0,8,32000,128,16,100,32,40260,65.88,32,11.361,2.817,360.534,90494.099,920.408,557.64,2123.789,35.901,36.858,38.262,0,1039872,34,33,31511,23.71,85.00,0.996,0,0,0,0,0.0,0.0
+--- [55/75] dynamic_async_default_tp8_in32000_con32_hit80 prompts=64 warmups=2 seed=40400
+    [55/75] dynamic_async_default,1,0,0,8,32000,128,32,80,64,40400,65.88,64,96.669,0.662,84.743,21270.451,16701.583,14213.966,39253.696,247.316,273.632,356.199,0,1661168,66,65,25556,37.01,85.00,0.996,0,0,0,2861,2.2,3333.8
+--- [56/75] dynamic_async_default_tp8_in32000_con32_hit95 prompts=64 warmups=2 seed=40415
+    [56/75] dynamic_async_default,1,0,0,8,32000,128,32,95,64,40415,65.88,64,35.768,1.789,229.033,57487.294,5985.515,6232.292,11589.488,93.088,90.745,130.989,0,1963568,66,65,30209,41.05,85.00,0.996,0,0,0,1987,2.8,2962.9
+--- [57/75] dynamic_async_default_tp8_in32000_con32_hit100 prompts=64 warmups=2 seed=40420
+    [57/75] dynamic_async_default,1,0,0,8,32000,128,32,100,64,40420,65.88,64,20.195,3.169,405.635,101814.47,1690.82,1002.552,4342.142,63.234,66.209,72.013,0,2063360,66,65,31744,42.03,85.00,0.996,0,0,0,0,0.0,0.0
+--- [58/75] dynamic_async_default_tp8_in32000_con48_hit80 prompts=96 warmups=2 seed=40560
+    [58/75] dynamic_async_default,1,0,0,8,32000,128,48,80,96,40560,65.88,96,149.015,0.644,82.462,20697.898,23665.973,16561.251,60829.604,397.172,453.321,545.18,0,2480368,98,97,25571,61.59,85.00,0.996,0,0,0,10831,2.3,12707.8
+--- [59/75] dynamic_async_default_tp8_in32000_con48_hit95 prompts=96 warmups=2 seed=40575
+    [59/75] dynamic_async_default,1,0,0,8,32000,128,48,95,96,40575,65.88,96,55.413,1.732,221.753,55659.926,8732.288,8101.98,19084.561,148.271,144.415,203.664,0,2936352,98,97,30272,67.18,85.00,0.996,0,0,0,11734,23.2,16479.4
+--- [60/75] dynamic_async_default_tp8_in32000_con48_hit100 prompts=96 warmups=2 seed=40580
+    [60/75] dynamic_async_default,1,0,0,8,32000,128,48,100,96,40580,65.88,96,30.95,3.102,397.024,99653.079,3043.675,2424.581,7151.237,94.029,98.37,114.385,0,3086848,98,97,31823,68.16,85.00,0.996,0,0,0,3916,33.6,7120.0
+    serve stopped after 14s + 10s settle
+
+### CONFIG=sync_unlimited ASYNC=0 MAX_PREFILL_REQS=0 LOAD_TOKEN_BUDGET=0 CONNECTOR_LOAD_BUDGET=0 PREFETCH_RATIO=2.0
+    serve pid=2496630 log=tests/dynamic_async_dev/results/6000D_Qwen3-32B_tp8_phase2_nozip_20261214_070914/sync_unlimited/serve.log
+    serve ready after 85s
+    kv_cache_tokens=2116448 max_concurrency_reported=65.88
+--- [61/75] sync_unlimited_tp8_in32000_con1_hit80 prompts=8 warmups=2 seed=40090
+    [61/75] sync_unlimited,0,0,0,8,32000,128,1,80,8,40090,65.88,8,26.603,0.301,38.493,9661.619,1103.917,1228.595,1232.227,17.489,17.485,17.524,0,243168,10,9,27019,2.35,85.00,0.996,0,0,0,0,0.0,0.0
+--- [62/75] sync_unlimited_tp8_in32000_con1_hit95 prompts=8 warmups=2 seed=40105
+    [62/75] sync_unlimited,0,0,0,8,32000,128,1,95,8,40105,65.88,8,21.174,0.378,48.362,12138.902,424.754,449.981,451.97,17.493,17.491,17.513,0,276768,10,9,30752,3.67,85.00,0.996,0,0,0,0,0.0,0.0
+--- [63/75] sync_unlimited_tp8_in32000_con1_hit100 prompts=8 warmups=2 seed=40110
+    [63/75] sync_unlimited,0,0,0,8,32000,128,1,100,8,40110,65.88,8,19.755,0.405,51.836,13010.898,252.792,252.95,254.695,17.451,17.446,17.471,0,287856,10,9,31984,4.65,85.00,0.996,0,0,0,0,0.0,0.0
+--- [64/75] sync_unlimited_tp8_in32000_con8_hit80 prompts=24 warmups=2 seed=40160
+    [64/75] sync_unlimited,0,0,0,8,32000,128,8,80,24,40160,65.88,24,37.718,0.636,81.446,20442.949,5861.975,6160.07,9336.4,52.675,48.811,90.42,0,637168,26,25,25487,10.13,85.00,0.996,0,0,0,0,0.0,0.0
+--- [65/75] sync_unlimited_tp8_in32000_con8_hit95 prompts=24 warmups=2 seed=40175
+    [65/75] sync_unlimited,0,0,0,8,32000,128,8,95,24,40175,65.88,24,16.899,1.42,181.79,45629.368,1921.275,1779.826,2794.744,29.126,30.109,40.448,0,747552,26,25,29902,12.22,85.00,0.996,0,0,0,0,0.0,0.0
+--- [66/75] sync_unlimited_tp8_in32000_con8_hit100 prompts=24 warmups=2 seed=40180
+    [66/75] sync_unlimited,0,0,0,8,32000,128,8,100,24,40180,65.88,24,12.352,1.943,248.696,62422.577,809.462,921.521,1240.572,25.904,24.876,29.976,0,784000,26,25,31360,13.20,85.00,0.996,0,0,0,0,0.0,0.0
+--- [67/75] sync_unlimited_tp8_in32000_con16_hit80 prompts=32 warmups=2 seed=40240
+    [67/75] sync_unlimited,0,0,0,8,32000,128,16,80,32,40240,65.88,32,48.144,0.665,85.079,21354.715,8205.28,6681.99,18686.385,124.349,137.741,175.701,0,841968,34,33,25514,20.25,85.00,0.996,0,0,0,0,0.0,0.0
+--- [68/75] sync_unlimited_tp8_in32000_con16_hit95 prompts=32 warmups=2 seed=40255
+    [68/75] sync_unlimited,0,0,0,8,32000,128,16,95,32,40255,65.88,32,19.086,1.677,214.609,53866.762,3426.221,3744.022,5411.531,47.983,44.878,65.339,0,990720,34,33,30022,22.73,85.00,0.996,0,0,0,0,0.0,0.0
+--- [69/75] sync_unlimited_tp8_in32000_con16_hit100 prompts=32 warmups=2 seed=40260
+    [69/75] sync_unlimited,0,0,0,8,32000,128,16,100,32,40260,65.88,32,12.743,2.511,321.427,80678.092,1392.927,1336.926,2284.629,38.918,38.141,46.173,0,1039872,34,33,31511,23.71,85.00,0.996,0,0,0,0,0.0,0.0
+--- [70/75] sync_unlimited_tp8_in32000_con32_hit80 prompts=64 warmups=2 seed=40400
+    [70/75] sync_unlimited,0,0,0,8,32000,128,32,80,64,40400,65.88,64,95.957,0.667,85.372,21428.344,14441.578,8683.556,38249.499,262.653,316.495,345.192,0,1661168,66,65,25556,37.01,85.00,0.996,0,0,0,0,0.0,0.0
+--- [71/75] sync_unlimited_tp8_in32000_con32_hit95 prompts=64 warmups=2 seed=40415
+    [71/75] sync_unlimited,0,0,0,8,32000,128,32,95,64,40415,65.88,64,35.485,1.804,230.861,57946.106,5797.628,5991.81,11436.223,93.634,91.412,130.224,0,1963568,66,65,30209,41.05,85.00,0.996,0,0,0,0,0.0,0.0
+--- [72/75] sync_unlimited_tp8_in32000_con32_hit100 prompts=64 warmups=2 seed=40420
+    [72/75] sync_unlimited,0,0,0,8,32000,128,32,100,64,40420,65.88,64,21.237,3.014,385.736,96819.626,2256.082,1898.791,4693.195,65.352,63.65,77.976,0,2063360,66,65,31744,42.03,85.00,0.996,0,0,0,0,0.0,0.0
+--- [73/75] sync_unlimited_tp8_in32000_con48_hit80 prompts=96 warmups=2 seed=40560
+    [73/75] sync_unlimited,0,0,0,8,32000,128,48,80,96,40560,65.88,96,146.91,0.653,83.643,20994.393,19573.236,7287.084,58374.453,421.689,518.961,541.613,0,2480368,98,97,25571,61.59,85.00,0.996,0,0,0,0,0.0,0.0
+--- [74/75] sync_unlimited_tp8_in32000_con48_hit95 prompts=96 warmups=2 seed=40575
+    [74/75] sync_unlimited,0,0,0,8,32000,128,48,95,96,40575,65.88,96,52.898,1.815,232.297,58306.631,7803.916,7539.099,16950.214,146.036,149.788,190.432,0,2936352,98,97,30272,67.18,85.00,0.996,0,0,0,0,0.0,0.0
+--- [75/75] sync_unlimited_tp8_in32000_con48_hit100 prompts=96 warmups=2 seed=40580
+    [75/75] sync_unlimited,0,0,0,8,32000,128,48,100,96,40580,65.88,96,31.203,3.077,393.805,98845.046,3755.025,3683.26,7067.704,92.63,88.704,114.903,0,3086848,98,97,31823,68.16,85.00,0.996,0,0,0,640,34.8,14463.9
+    serve stopped after 12s + 10s settle
+
+===========================================================
+ALL_DONE: tests/dynamic_async_dev/results/6000D_Qwen3-32B_tp8_phase2_nozip_20261214_070914/summary.csv
+===========================================================

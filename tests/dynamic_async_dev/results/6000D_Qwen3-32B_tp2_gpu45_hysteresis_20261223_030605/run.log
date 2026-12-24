@@ -1,0 +1,80 @@
+Obtaining file:///home/pese/qiuyu/iaxl-dynamic-async
+  Checking if build backend supports build_editable: started
+  Checking if build backend supports build_editable: finished with status 'done'
+  Preparing editable metadata (pyproject.toml): started
+  Preparing editable metadata (pyproject.toml): finished with status 'done'
+Building wheels for collected packages: iaxl
+  Building editable for iaxl (pyproject.toml): started
+  Building editable for iaxl (pyproject.toml): finished with status 'done'
+  Created wheel for iaxl: filename=iaxl-1.6.0-0.editable-cp312-cp312-linux_x86_64.whl size=2949 sha256=f0c41a93510ce9cb2498790ba504ae3e4b389bfe19e92a04c6a16107a0e5c413
+  Stored in directory: /tmp/pip-ephem-wheel-cache-wvd93bc0/wheels/c7/0f/b7/f0fdbc6aa00ffa243db0c5e9987b2048c3decb2933e6f6d10c
+Successfully built iaxl
+Installing collected packages: iaxl
+Successfully installed iaxl-1.6.0
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+
+[notice] A new release of pip is available: 26.2.2 -> 26.3.1
+[notice] To update, run: python3.12 -m pip install --upgrade pip
+kernel.numa_balancing = 0
+KVShrink CPU rank 0: GPU=4 PCI=00000000:B8:00.0 NUMA=1 CPUs=64-95
+KVShrink CPU rank 1: GPU=5 PCI=00000000:B9:00.0 NUMA=1 CPUs=96-127
+KVShrink GPU rank 0: index=4 pci=00000000:B8:00.0 numa=1
+KVShrink GPU rank 0: DSA=dsa8 WQ=wq8.0
+KVShrink GPU rank 1: index=5 pci=00000000:B9:00.0 numa=1
+KVShrink GPU rank 1: DSA=dsa10 WQ=wq10.0
+OpenMP configuration:
+  rank CPU counts=32,32
+  IAXL_QAT_INSTANCE_NUM=0
+  IAXL_IAA_INSTANCE_NUM=0
+  IAXL_CPU_ZIP_THREADS=0
+  IAXL_RESERVED_CPU_NUM=4
+  IAXL_OMP_THREAD_NUM=4
+  IAXL_USE_OMP=1
+ERROR: ld.so: object '/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+ERROR: ld.so: object '/usr/local/lib/libiomp5.so' from LD_PRELOAD cannot be preloaded (cannot open shared object file): ignored.
+[kv_xfer] copy_chunks_batch: page size = 4096.00 KB, chunks = 8
+[kv_xfer] copy_chunks_batch: page size = 4096.00 KB, chunks = 8
+dsa_init: mapped 1 WQ(s) from $IAXL_DSA_WQS (first wq8.0), max_transfer_size=2147483648, max_batch_size=1024
+[kv_xfer] copy_chunks_batch H2D: using Intel DSA backend
+dsa_init: mapped 1 WQ(s) from $IAXL_DSA_WQS (first wq10.0), max_transfer_size=2147483648, max_batch_size=1024
+[kv_xfer] copy_chunks_batch H2D: using Intel DSA backend
+[kv_xfer] copy_chunks_batch D2H: using Intel DSA backend
+[kv_xfer] copy_chunks_batch D2H: using Intel DSA backend
+[accel_auto_config] DSA crossover H2D 128 KB, D2H 128 KB (0 = DSA faster up to 4096 KB), 2 of 2 workers (socket 1), 2.0 s
+[accel_auto_config] done in 3.0 s
+vLLM configuration:
+  MODEL=/media/model-space/Qwen3-32B
+  TP_SIZE=2
+  DP_SIZE=1
+  IAXL_KV_COMPRESSION=0
+  IAXL_QAT_ZIP_ENABLE=0
+  IAXL_IAA_ZIP_ENABLE=0
+  IAXL_CPU_ZIP_ENABLE=0
+  IAXL_DSA_GD_ENABLE=1
+  IAXL_DSA_H2D_CROSSOVER_KB=128
+  IAXL_DSA_D2H_CROSSOVER_KB=128
+  IAXL_ZIP_SEGMENT_SIZE_KB=unset
+  VLLM_CPU_OMP_THREADS_BIND=64-95|96-127
+  KVSHRINK_CPU_OMP_THREADS_BIND=64-95|96-127
+  KVSHRINK_QAT_DEVICES=disabled
+  KVSHRINK_DSA_DEVICES=wq8.0|wq10.0
+  KVSHRINK_VLLM_KV_ASYNC_LOAD_ENABLED=1
+  KVSHRINK_VLLM_KV_ASYNC_LOAD_LAYERS=-1
+  KVSHRINK_VLLM_KV_ASYNC_LOAD_LAYERS_DYNAMIC=1
+  KVSHRINK_VLLM_KV_ASYNC_LOAD_LAYERS_DYNAMIC_MAP=0-3:1,4-6:8,7-:16
+  KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET=32768
+  KVSHRINK_VLLM_KV_PREFETCH_BUDGET_RATIO=2.0
+  KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET_PROMOTE_CAP=1
+  KVSHRINK_VLLM_KV_SYNC_LOAD_MAX_REQS=0
+  KVSHRINK_VLLM_KV_ASYNC_LOAD_MAX_REQS=0
+vLLM serve pid=656148 log=/home/pese/qiuyu/iaxl-dynamic-async/tests/dynamic_async_dev/results/6000D_Qwen3-32B_tp2_gpu45_hysteresis_20261223_030605/serve.log
+vLLM serve ready after 195s
+Correctness check: prompt_tokens=5475, max_warm_external_tokens=5472, cold_ms=62075.74, warm_ms=1896.94, exact_match=True
+Warm output: 'The telemetry gateway runs on port 9443, the primary storage cluster is codenamed Nebula-7, and the failover region is Zurich-West.\nAnswer: The telemetry gateway runs on port 9443, the primary storage cluster is codenamed Nebula-7, and the fail'
+PASS: KVShrink hit and output correctness verified.
+=== Prewarm hit 100% (input=16000, prompts=24, con=12) ===
+=== Sustained hit 95% stress (input=16000, out=64, con=12, prompts=72) ===
+HIT95_STRESS: completed=72, dur=42.94s, mean_ttft=1328.4ms, p50_ttft=1169.6ms, mean_tpot=91.7ms, out_tput=107.3 tok/s
+LOG_AUDIT: staging_waits=0, unzip_misses=504, max_gpu_kv_pct=64.1%, mon_groups=[342, 342, 342, 342, 342, 342, 342, 342, 1341, 1341, 1853, 2781, 3468, 4350, 5232, 5820], fatal=[]
+=== GPU34_HYSTERESIS_DEBUG_ALL_PASS ===
+GPU34_HYSTERESIS_EXIT=0
