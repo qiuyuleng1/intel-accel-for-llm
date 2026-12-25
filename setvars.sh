@@ -36,7 +36,7 @@ $TOP_DIR/tools/setup_system.sh
 
 export IAXL_VERSION=${IAXL_VERSION:-1.6.0}
 export IAXL_BASE_DOCKER_IMAGE=${IAXL_BASE_DOCKER_IMAGE:-"vllm/vllm-openai:v0.33.0"}
-export IAXL_DEV_DOCKER_IMAGE=${IAXL_DEV_DOCKER_IMAGE:-"vllm-iaxl-dev:$IAXL_VERSION"}
+export IAXL_DEV_DOCKER_IMAGE=${IAXL_DEV_DOCKER_IMAGE:-"vllm-iaxl-dev:$IAXL_VERSION-dynamic-async"}
 export IAXL_BUILDER_DOCKER_IMAGE=${IAXL_BUILDER_DOCKER_IMAGE:-"vllm-iaxl-builder"}
 
 # =============================================================================
@@ -68,6 +68,7 @@ export KVSHRINK_VLLM_KV_PREFETCH_BUDGET_RATIO=${KVSHRINK_VLLM_KV_PREFETCH_BUDGET
 export KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET_PROMOTE_CAP=${KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET_PROMOTE_CAP:-0}
 export KVSHRINK_VLLM_KV_SYNC_LOAD_MAX_REQS=${KVSHRINK_VLLM_KV_SYNC_LOAD_MAX_REQS:-0}
 export KVSHRINK_VLLM_KV_ASYNC_LOAD_MAX_REQS=${KVSHRINK_VLLM_KV_ASYNC_LOAD_MAX_REQS:-0}
+export KVSHRINK_VLLM_KV_PREFETCH_TOKEN_BUDGET=${KVSHRINK_VLLM_KV_PREFETCH_TOKEN_BUDGET:-0}
 export KVSHRINK_VLLM_KV_EARLY_START_LAYERS=${KVSHRINK_VLLM_KV_EARLY_START_LAYERS:--1}
 
 # ---- vLLM ------------------------------------------------------------------
@@ -250,12 +251,13 @@ printf '%s\n' \
     "  KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET_PROMOTE_CAP=$KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET_PROMOTE_CAP" \
     "  KVSHRINK_VLLM_KV_SYNC_LOAD_MAX_REQS=$KVSHRINK_VLLM_KV_SYNC_LOAD_MAX_REQS" \
     "  KVSHRINK_VLLM_KV_ASYNC_LOAD_MAX_REQS=$KVSHRINK_VLLM_KV_ASYNC_LOAD_MAX_REQS" \
+    "  KVSHRINK_VLLM_KV_PREFETCH_TOKEN_BUDGET=$KVSHRINK_VLLM_KV_PREFETCH_TOKEN_BUDGET" \
     "  KVSHRINK_VLLM_KV_EARLY_START_LAYERS=$KVSHRINK_VLLM_KV_EARLY_START_LAYERS"
 
 # ---- docker (used by start.sh) ---------------------------------------------
 # A recipe's setvars.post.sh may edit CONTAINER_NAME, ENV_VARS and DOCKER_RUN_ARGS; --name and
 # the -e flags for ENV_VARS are appended after it.
-CONTAINER_NAME=${CONTAINER_NAME:-iaxl.vllm}
+CONTAINER_NAME=${CONTAINER_NAME:-iaxl.vllm-dynamic-async}
 # Host variables forwarded into the container with -e VAR=value. Forward inputs only: setvars.sh and
 # the recipe run again in the container and derive everything else from them.
 ENV_VARS=(

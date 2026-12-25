@@ -20,7 +20,11 @@ from ..torch_ext import Record
 from ..torch_ext import Context, GpuTransferDirection, StagingAlloc
 from ..torch_ext import StagingPool
 from ..torch_ext import Mem, Storage
-from ..torch_ext import task_queue_set_bundles_priority, task_queue_sort_priority_level
+from ..torch_ext import (
+    task_queue_set_bundles_priority,
+    task_queue_set_low_priority_drain,
+    task_queue_sort_priority_level,
+)
 from .. import torch_ext as _iqt
 from ..utils import cuda_available
 from ..remote_pool.remote_tensor import RemoteTensor
@@ -201,6 +205,8 @@ class KVFlow:
                 raise RuntimeError(f"StagingPool exhausted: need {count}, {self.chunk_pool.status()}")
             if rounds == 1:
                 start = time.perf_counter()
+                if self._pending_puts:
+                    task_queue_set_low_priority_drain(True)
             rounds += 1
             for wait_fn, pending in ((self.put_wait, self._pending_puts), (self.get_wait, self._pending_gets)):
                 for task in list(pending.values()):
@@ -407,6 +413,24 @@ class KVFlow:
     def sort_priority_level(self, priority: int) -> None:
         """Stable-sorts the waiting OMP-Main tasks of level ``priority`` by sort key."""
         task_queue_sort_priority_level(priority)
+
+    def set_low_priority_drain(self, enabled: bool) -> None:
+        task_queue_set_low_priority_drain(enabled)
+
+    def reclaim_completed_puts(self) -> None:
+        for task in list(self._pending_puts.values()):
+            self.put_wait({task.tensor_key: task}, wait=False)
+
+    def staging_free_ratio(self) -> Optional[float]:
+        if self.chunk_pool is None:
+            return None
+        num_slots = self.chunk_pool.num_slots
+        if num_slots <= 0:
+            return None
+        return self.chunk_pool.available_count() / num_slots
+
+    def has_pending_puts(self) -> bool:
+        return bool(self._pending_puts)
 
     @profile_func(lambda self, get_results, *_: f"(count={len(get_results)})")
     def get_wait(

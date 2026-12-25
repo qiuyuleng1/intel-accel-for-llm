@@ -702,6 +702,12 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
         "Stable-sort the waiting OMP-Main tasks of level `priority` by sort_key",
         py::arg("priority"), py::call_guard<py::gil_scoped_release>());
 
+    m.def(
+        "task_queue_set_low_priority_drain",
+        [](bool enabled) { omp_queue().set_low_priority_drain(enabled); },
+        "Enable or disable 2:1 interleaved draining of low-priority OMP-Main tasks",
+        py::arg("enabled"), py::call_guard<py::gil_scoped_release>());
+
 #ifndef CPU_SUPPORT // RDMA (remote_pool) runs on NIXL, which DEVICE=cpu builds do not link
     m.def("rdma_init", &kv_xfer::rdma_init, py::arg("name"), py::arg("listen_port"),
           py::call_guard<py::gil_scoped_release>());

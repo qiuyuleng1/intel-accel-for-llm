@@ -110,6 +110,14 @@ class StoreGetCall:
     xfer_priority: int
 
 
+class FakeBlockPool:
+    def __init__(self, usage: float = 0.0) -> None:
+        self.usage = usage
+
+    def get_usage(self) -> float:
+        return self.usage
+
+
 class FakeKVStore:
     def __init__(self) -> None:
         self.hit_blocks_by_prefix: dict[str, int] = {}
@@ -118,6 +126,11 @@ class FakeKVStore:
         self.get_calls: list[StoreGetCall] = []
         self.set_priority_calls: list[tuple[list[int], int]] = []
         self.sort_calls: list[int] = []
+        self.drain_calls: list[bool] = []
+        self.reclaim_calls = 0
+        self.fake_staging_free_ratio: Optional[float] = 1.0
+        self.fake_staging_free_after_reclaim: Optional[float] = None
+        self.fake_has_pending_puts = False
         self.ready_reqs: set[str] = set()
         self.ready_layers_by_req: dict[str, set[str]] = {}
 
@@ -202,6 +215,20 @@ class FakeKVStore:
 
     def sort_priority_level(self, priority: int) -> None:
         self.sort_calls.append(priority)
+
+    def set_low_priority_drain(self, enabled: bool) -> None:
+        self.drain_calls.append(enabled)
+
+    def reclaim_completed_puts(self) -> None:
+        self.reclaim_calls += 1
+        if self.fake_staging_free_after_reclaim is not None:
+            self.fake_staging_free_ratio = self.fake_staging_free_after_reclaim
+
+    def staging_free_ratio(self) -> Optional[float]:
+        return self.fake_staging_free_ratio
+
+    def has_pending_puts(self) -> bool:
+        return self.fake_has_pending_puts
 
 
 class CaptureLogHandler(logging.Handler):
@@ -317,6 +344,11 @@ def make_connector(
     connector._known_hit_tokens = {}
     connector._step_blocked = False
     connector._finished_before_free = set()
+    connector._gpu_block_pool = None
+    connector._finished_unfreed_blocks = {}
+    connector._gpu_kv_drain_puts = False
+    connector._staging_drain_puts = False
+    connector._last_gpu_drain_puts = False
     connector._reqs_to_load = RequestMetadata()
     connector._reqs_to_save = RequestMetadata()
     connector._current_get_tasks = None
@@ -1591,6 +1623,217 @@ class TestThreeSchedulingModes(unittest.TestCase):
             FakeSchedulerOutput(num_scheduled_tokens={})
         )
         self.assertEqual(glm_meta1.reqs_to_promote, ["G2"])
+
+    def test_prefetch_only_mode_no_sync_p0_and_direct_early_start(self) -> None:
+        cfg = build_load_budget_config(
+            0,
+            2.0,
+            0,
+            early_start_layers=16,
+            num_layers=64,
+            prefetch_token_budget=65536,
+        )
+        self.assertEqual(cfg.mode, "prefetch_only")
+        self.assertEqual(cfg.prefetch_token_budget, 65536)
+        self.assertEqual(cfg.early_start_layers, 16)
+
+        with self.assertRaises(ValueError):
+            build_load_budget_config(
+                65536, 2.0, 1, prefetch_token_budget=65536
+            )
+        with self.assertRaises(ValueError):
+            build_load_budget_config(
+                0, 2.0, 0, sync_load_max_reqs=2, prefetch_token_budget=65536
+            )
+        with self.assertRaises(ValueError):
+            build_load_budget_config(0, 2.0, 0, prefetch_token_budget=-1)
+
+        env = {
+            "KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET": "0",
+            "KVSHRINK_VLLM_KV_PREFETCH_BUDGET_RATIO": "2.0",
+            "KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET_PROMOTE_CAP": "0",
+            "KVSHRINK_VLLM_KV_SYNC_LOAD_MAX_REQS": "0",
+            "KVSHRINK_VLLM_KV_ASYNC_LOAD_MAX_REQS": "0",
+            "KVSHRINK_VLLM_KV_PREFETCH_TOKEN_BUDGET": "65536",
+            "KVSHRINK_VLLM_KV_EARLY_START_LAYERS": "2",
+        }
+        parsed = load_load_budget_config_from_env(env, num_layers=6)
+        self.assertEqual(parsed.mode, "prefetch_only")
+        self.assertEqual(parsed.prefetch_token_budget, 65536)
+
+        connector, store = make_connector(
+            load_token_budget=0,
+            prefetch_token_budget=65536,
+            compute_token_budget=16384,
+            has_mamba=False,
+            num_layers=6,
+            load_budget_mode="prefetch_only",
+            early_start_layers=2,
+        )
+        reqs: list[FakeRequest] = []
+        for index in range(1, 5):
+            req = make_request(f"P{index}", 32000)
+            register_hit(store, req, 30400)
+            reqs.append(req)
+
+        t1, a1 = connector.get_num_new_matched_tokens(reqs[0], 0)
+        self.assertEqual((t1, a1), (30400, True))
+        connector.update_state_after_alloc(reqs[0], make_blocks(2000), t1)
+
+        t2, a2 = connector.get_num_new_matched_tokens(reqs[1], 0)
+        self.assertEqual((t2, a2), (30400, True))
+        connector.update_state_after_alloc(reqs[1], make_blocks(2000), t2)
+
+        t3, a3 = connector.get_num_new_matched_tokens(reqs[2], 0)
+        self.assertEqual((t3, a3), (None, False))
+
+        meta0 = connector.build_connector_meta(
+            FakeSchedulerOutput(num_scheduled_tokens={})
+        )
+        self.assertEqual(meta0.reqs_to_promote, [])
+
+        connector.bind_connector_metadata(meta0)
+        connector.start_load_kv(FakeForwardContext(attn_metadata=None))
+        store.ready_layers_by_req["P1"] = {"0", "1"}
+        completed0, recving0 = connector.get_finished(set())
+        self.assertIsNone(completed0)
+        self.assertEqual(recving0, {"P1"})
+        self.assertIn("P1", connector._early_promoted_tasks)
+
+        connector.update_connector_output(
+            KVConnectorOutput(finished_recving={"P1"})
+        )
+        connector.update_state_after_alloc(reqs[0], make_blocks(2000), 0)
+
+        t3_next, a3_next = connector.get_num_new_matched_tokens(reqs[2], 0)
+        self.assertEqual((t3_next, a3_next), (30400, True))
+        connector.update_state_after_alloc(reqs[2], make_blocks(2000), t3_next)
+
+        meta1 = connector.build_connector_meta(
+            FakeSchedulerOutput(num_scheduled_tokens={"P1": 1600})
+        )
+        self.assertEqual(meta1.reqs_to_promote, [])
+        self.assertNotIn("P1", connector._p1_states)
+
+        p1_bundle_id = connector._load_bundle_ids["P1"]
+        connector.bind_connector_metadata(meta1)
+        connector.start_load_kv(FakeForwardContext(attn_metadata=object()))
+        self.assertIn("P1", connector._active_promoted_tasks)
+        self.assertEqual(
+            store.set_priority_calls, [([p1_bundle_id], LOAD_PRIORITY_P0)]
+        )
+        self.assertEqual(store.sort_calls, [LOAD_PRIORITY_P0])
+
+    def test_gpu_kv_and_staging_free_ratio_put_drain_hysteresis(self) -> None:
+        sched_conn, _ = make_connector(
+            load_token_budget=65536,
+            prefetch_token_budget=131072,
+            compute_token_budget=16384,
+            load_budget_mode="token_budget_capped",
+            early_start_layers=2,
+        )
+        pool = FakeBlockPool(usage=0.85)
+        sched_conn.bind_gpu_block_pool(pool)
+
+        meta_running_only = sched_conn.build_connector_meta(
+            FakeSchedulerOutput(num_scheduled_tokens={})
+        )
+        self.assertFalse(meta_running_only.drain_puts)
+
+        req_a = make_request("D1", 1024)
+        sched_conn.request_finished_all_groups(req_a, ([1, 2, 0], [2, 3]))
+        self.assertEqual(sched_conn._finished_unfreed_blocks["D1"], 3)
+
+        meta_trigger = sched_conn.build_connector_meta(
+            FakeSchedulerOutput(num_scheduled_tokens={})
+        )
+        self.assertTrue(meta_trigger.drain_puts)
+
+        pool.usage = 0.70
+        meta_hold = sched_conn.build_connector_meta(
+            FakeSchedulerOutput(num_scheduled_tokens={})
+        )
+        self.assertTrue(meta_hold.drain_puts)
+
+        pool.usage = 0.60
+        meta_clear_ratio = sched_conn.build_connector_meta(
+            FakeSchedulerOutput(num_scheduled_tokens={})
+        )
+        self.assertFalse(meta_clear_ratio.drain_puts)
+
+        pool.usage = 0.85
+        meta_retrigger = sched_conn.build_connector_meta(
+            FakeSchedulerOutput(num_scheduled_tokens={})
+        )
+        self.assertTrue(meta_retrigger.drain_puts)
+
+        sched_conn.update_connector_output(
+            KVConnectorOutput(finished_sending={"D1"})
+        )
+        self.assertNotIn("D1", sched_conn._finished_unfreed_blocks)
+        meta_clear_unfreed = sched_conn.build_connector_meta(
+            FakeSchedulerOutput(num_scheduled_tokens={})
+        )
+        self.assertFalse(meta_clear_unfreed.drain_puts)
+
+        worker_conn, worker_store = make_connector(
+            load_token_budget=65536,
+            prefetch_token_budget=131072,
+            compute_token_budget=16384,
+            load_budget_mode="token_budget_capped",
+            early_start_layers=2,
+            num_layers=4,
+        )
+        worker_store.fake_staging_free_ratio = 0.15
+        worker_store.fake_staging_free_after_reclaim = 0.35
+        worker_store.fake_has_pending_puts = True
+        worker_conn.bind_connector_metadata(
+            KVShrinkConnectorMetadata(
+                reqs_to_load=RequestMetadata(),
+                reqs_to_save=RequestMetadata(),
+                drain_puts=False,
+            )
+        )
+        worker_conn.start_load_kv(FakeForwardContext(attn_metadata=None))
+        self.assertEqual(worker_store.reclaim_calls, 1)
+        self.assertEqual(worker_store.drain_calls[-1], False)
+
+        worker_store.fake_staging_free_ratio = 0.15
+        worker_store.fake_staging_free_after_reclaim = 0.18
+        worker_conn.bind_connector_metadata(
+            KVShrinkConnectorMetadata(
+                reqs_to_load=RequestMetadata(),
+                reqs_to_save=RequestMetadata(),
+                drain_puts=False,
+            )
+        )
+        worker_conn.start_load_kv(FakeForwardContext(attn_metadata=None))
+        self.assertEqual(worker_store.reclaim_calls, 2)
+        self.assertEqual(worker_store.drain_calls[-1], True)
+
+        worker_store.fake_staging_free_ratio = 0.30
+        worker_store.fake_staging_free_after_reclaim = 0.30
+        worker_conn.get_finished(set())
+        self.assertEqual(worker_store.reclaim_calls, 3)
+        self.assertEqual(worker_store.drain_calls[-1], True)
+
+        worker_store.fake_staging_free_ratio = 0.30
+        worker_store.fake_staging_free_after_reclaim = 0.45
+        worker_conn.get_finished(set())
+        self.assertEqual(worker_store.reclaim_calls, 4)
+        self.assertEqual(worker_store.drain_calls[-1], False)
+
+        worker_store.fake_staging_free_ratio = 0.80
+        worker_store.fake_has_pending_puts = False
+        worker_conn.bind_connector_metadata(
+            KVShrinkConnectorMetadata(
+                reqs_to_load=RequestMetadata(),
+                reqs_to_save=RequestMetadata(),
+                drain_puts=True,
+            )
+        )
+        worker_conn.start_load_kv(FakeForwardContext(attn_metadata=None))
+        self.assertEqual(worker_store.drain_calls[-1], True)
 
 
 if __name__ == "__main__":

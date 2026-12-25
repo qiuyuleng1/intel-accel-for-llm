@@ -56,6 +56,8 @@ ReqId = str
 LOAD_PRIORITY_P0 = 0
 LOAD_PRIORITY_P1 = 1
 LOAD_PRIORITY_P2 = 2
+PUT_DRAIN_LOW_FREE_RATIO = 0.20
+PUT_DRAIN_HIGH_FREE_RATIO = 0.40
 
 @dataclass
 class ReqMeta:
@@ -174,6 +176,7 @@ class KVShrinkConnectorMetadata(KVConnectorMetadata):
     reqs_to_save: RequestMetadata
     scheduled_req_ids: set[ReqId] = field(default_factory=set)
     reqs_to_promote: list[ReqId] = field(default_factory=list)
+    drain_puts: bool = False
 
 
 class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
@@ -278,6 +281,11 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
         self._known_hit_tokens: dict[ReqId, int] = {}
         self._step_blocked = False
         self._finished_before_free: set[ReqId] = set()
+        self._gpu_block_pool: Any = None
+        self._finished_unfreed_blocks: dict[ReqId, int] = {}
+        self._gpu_kv_drain_puts = False
+        self._staging_drain_puts = False
+        self._last_gpu_drain_puts = False
         self._reqs_to_load = RequestMetadata()
         self._reqs_to_save = RequestMetadata()
         self._current_get_tasks: Optional[dict[str, Any]] = None
@@ -406,9 +414,12 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
         return total_page_bytes
 
     def _compute_prefetch_token_budget(self) -> int:
-        raw_prefetch_budget = int(
-            self.load_token_budget * self._load_budget_config.prefetch_budget_ratio
-        )
+        if self.load_budget_mode == "prefetch_only":
+            raw_prefetch_budget = self._load_budget_config.prefetch_token_budget
+        else:
+            raw_prefetch_budget = int(
+                self.load_token_budget * self._load_budget_config.prefetch_budget_ratio
+            )
         is_cpu_in_place = self.vllm_device == "cpu" and not (
             iaxl_envs.IAXL_KV_DATA_SHUFFLE or iaxl_envs.IAXL_KV_LOSSY_TRUNC
         )
@@ -418,9 +429,14 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
         bytes_per_block = self._compute_bytes_per_block_per_rank()
         staging_tokens = (staging_bytes * self.block_size) // bytes_per_block
         save_reserve_tokens = 4 * self.compute_token_budget
-        max_prefetch_tokens = max(
-            0, staging_tokens - self.load_token_budget - save_reserve_tokens
-        )
+        if self.load_budget_mode == "prefetch_only":
+            max_prefetch_tokens = max(
+                0, (staging_tokens - save_reserve_tokens) // 2
+            )
+        else:
+            max_prefetch_tokens = max(
+                0, staging_tokens - self.load_token_budget - save_reserve_tokens
+            )
         return min(raw_prefetch_budget, max_prefetch_tokens)
 
     def _bind_cpu_affinity(self) -> None:
@@ -533,7 +549,7 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
     def _can_admit_sync_p0(
         self, ext_tokens: int, uncached_tokens: int
     ) -> bool:
-        if self.has_mamba:
+        if self.has_mamba or self.load_budget_mode == "prefetch_only":
             return False
         if self._has_unpromoted_p1() or self._has_unscheduled_ready_p1():
             return False
@@ -901,6 +917,24 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
                 req_id, tuple(all_ids), state.block_hashes
             )
 
+    def bind_gpu_block_pool(self, gpu_block_pool: Any) -> None:
+        self._gpu_block_pool = gpu_block_pool
+
+    def _update_gpu_kv_drain_puts(self) -> bool:
+        if self._gpu_block_pool is None:
+            self._gpu_kv_drain_puts = False
+            return False
+        free_ratio = 1.0 - self._gpu_block_pool.get_usage()
+        unfreed_blocks = 0
+        for count in self._finished_unfreed_blocks.values():
+            unfreed_blocks += count
+        if not self._gpu_kv_drain_puts:
+            if free_ratio <= PUT_DRAIN_LOW_FREE_RATIO and unfreed_blocks > 0:
+                self._gpu_kv_drain_puts = True
+        elif free_ratio >= PUT_DRAIN_HIGH_FREE_RATIO or unfreed_blocks == 0:
+            self._gpu_kv_drain_puts = False
+        return self._gpu_kv_drain_puts
+
     def update_connector_output(
         self, connector_output: "KVConnectorOutput"
     ) -> None:
@@ -912,18 +946,19 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
             self._finished_before_free.difference_update(
                 connector_output.finished_sending
             )
+            for req_id in connector_output.finished_sending:
+                self._finished_unfreed_blocks.pop(req_id, None)
         if self.load_budget_mode != "off" and connector_output.finished_recving:
             for req_id in connector_output.finished_recving:
                 p1_state = self._p1_states.get(req_id)
                 if p1_state is not None:
                     p1_state.stage = "READY_FOR_FORWARD"
 
-    def request_finished(
+    def _finish_request(
         self,
         request: "Request",
-        block_ids: list[int],
+        block_ids_per_group: tuple[list[int], ...],
     ) -> tuple[bool, Optional[dict[str, Any]]]:
-        # True = defer freeing to get_finished() (async load/save may still run).
         req_id = request.request_id
         self._req_states.pop(req_id, None)
         self._p1_states.pop(req_id, None)
@@ -932,14 +967,30 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
         self._prefill_remaining.pop(req_id, None)
         self._step_prefill_admitted.pop(req_id, None)
         self._finished_before_free.add(req_id)
+        self._finished_unfreed_blocks.pop(req_id, None)
+        unique_blocks: set[int] = set()
+        for group_ids in block_ids_per_group:
+            for block_id in group_ids:
+                if block_id > 0:
+                    unique_blocks.add(block_id)
+        if unique_blocks:
+            self._finished_unfreed_blocks[req_id] = len(unique_blocks)
         return True, None
+
+    def request_finished(
+        self,
+        request: "Request",
+        block_ids: list[int],
+    ) -> tuple[bool, Optional[dict[str, Any]]]:
+        # True = defer freeing to get_finished() (async load/save may still run).
+        return self._finish_request(request, (block_ids,))
 
     def request_finished_all_groups(
         self,
         request: "Request",
         block_ids: tuple[list[int], ...],
     ) -> tuple[bool, Optional[dict[str, Any]]]:
-        return self.request_finished(request, [])
+        return self._finish_request(request, block_ids)
 
     def build_connector_meta(
         self,
@@ -979,40 +1030,41 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
                 elif p1_state.stage == "SCHEDULED_THIS_STEP":
                     p1_state.stage = "READY_FOR_FORWARD"
 
-            promote_compute_tokens = 0
-            promote_ext_tokens = 0
-            promote_reqs = 0
-            for p1_state in self._p1_states.values():
-                if p1_state.stage == "READY_FOR_FORWARD":
-                    promote_compute_tokens += p1_state.uncached_tokens
-                    promote_ext_tokens += p1_state.ext_tokens
-                    promote_reqs += 1
-                elif p1_state.stage == "PROMOTING":
-                    if (
-                        self._async_scheduling
-                        and p1_state.promoted_step == self._sched_step - 1
-                    ):
-                        continue
-                    promote_compute_tokens += p1_state.uncached_tokens
-                    promote_ext_tokens += p1_state.ext_tokens
-                    promote_reqs += 1
+            if self.load_budget_mode != "prefetch_only":
+                promote_compute_tokens = 0
+                promote_ext_tokens = 0
+                promote_reqs = 0
+                for p1_state in self._p1_states.values():
+                    if p1_state.stage == "READY_FOR_FORWARD":
+                        promote_compute_tokens += p1_state.uncached_tokens
+                        promote_ext_tokens += p1_state.ext_tokens
+                        promote_reqs += 1
+                    elif p1_state.stage == "PROMOTING":
+                        if (
+                            self._async_scheduling
+                            and p1_state.promoted_step == self._sched_step - 1
+                        ):
+                            continue
+                        promote_compute_tokens += p1_state.uncached_tokens
+                        promote_ext_tokens += p1_state.ext_tokens
+                        promote_reqs += 1
 
-            for req_id, p1_state in self._p1_states.items():
-                if p1_state.stage != "PREFETCHING":
-                    continue
-                if not self._can_promote_p1(
-                    promote_reqs,
-                    promote_compute_tokens,
-                    promote_ext_tokens,
-                    p1_state,
-                ):
-                    break
-                p1_state.stage = "PROMOTING"
-                p1_state.promoted_step = self._sched_step
-                reqs_to_promote.append(req_id)
-                promote_compute_tokens += p1_state.uncached_tokens
-                promote_ext_tokens += p1_state.ext_tokens
-                promote_reqs += 1
+                for req_id, p1_state in self._p1_states.items():
+                    if p1_state.stage != "PREFETCHING":
+                        continue
+                    if not self._can_promote_p1(
+                        promote_reqs,
+                        promote_compute_tokens,
+                        promote_ext_tokens,
+                        p1_state,
+                    ):
+                        break
+                    p1_state.stage = "PROMOTING"
+                    p1_state.promoted_step = self._sched_step
+                    reqs_to_promote.append(req_id)
+                    promote_compute_tokens += p1_state.uncached_tokens
+                    promote_ext_tokens += p1_state.ext_tokens
+                    promote_reqs += 1
             self._sched_step += 1
 
             for req_id, uncached in self._step_prefill_admitted.items():
@@ -1039,12 +1091,14 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
         # host-side work; running it before the forward keeps the 0.23-style
         # placement (0.29 would otherwise defer it to post_forward).
         scheduler_output.has_sync_kv_loads = True
+        drain_puts = self._update_gpu_kv_drain_puts()
         metadata = KVShrinkConnectorMetadata(
             reqs_to_load=self._reqs_to_load,
             reqs_to_save=self._reqs_to_save,
             # scheduler_output.num_scheduled_tokens is a dict keyed by req id.
             scheduled_req_ids=set(scheduler_output.num_scheduled_tokens.keys()),
             reqs_to_promote=reqs_to_promote,
+            drain_puts=drain_puts,
         )
         self._reqs_to_load = RequestMetadata()
         self._reqs_to_save = RequestMetadata()
@@ -1396,6 +1450,38 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
                 ):
                     self._promote_requested.add(req_id)
 
+        if self.kvstore is not None:
+            self._update_worker_put_drain(metadata.drain_puts)
+
+    def _update_worker_put_drain(self, gpu_drain_puts: bool) -> None:
+        self._last_gpu_drain_puts = gpu_drain_puts
+        store = self._store()
+        free_ratio = store.staging_free_ratio()
+        if free_ratio is None:
+            self._staging_drain_puts = False
+        else:
+            if (
+                free_ratio <= PUT_DRAIN_LOW_FREE_RATIO
+                or self._staging_drain_puts
+            ):
+                store.reclaim_completed_puts()
+                free_ratio = store.staging_free_ratio()
+            has_puts = store.has_pending_puts()
+            if not self._staging_drain_puts:
+                if (
+                    free_ratio is not None
+                    and free_ratio <= PUT_DRAIN_LOW_FREE_RATIO
+                    and has_puts
+                ):
+                    self._staging_drain_puts = True
+            elif (
+                free_ratio is None
+                or free_ratio >= PUT_DRAIN_HIGH_FREE_RATIO
+                or not has_puts
+            ):
+                self._staging_drain_puts = False
+        store.set_low_priority_drain(gpu_drain_puts or self._staging_drain_puts)
+
     def wait_for_layer_load(self, layer_name: str) -> None:
         if not self._current_get_tasks and not self._active_promoted_tasks:
             return
@@ -1495,7 +1581,10 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
             if req_id in self._deferred_finished_req_ids:
                 continue
             tasks = self._pending_load_tasks[req_id]
-            if self.load_budget_mode != "off" and req_id not in self._promote_requested:
+            if (
+                self.load_budget_mode not in ("off", "prefetch_only")
+                and req_id not in self._promote_requested
+            ):
                 continue
             prefetch_layers = self._pending_load_layers[req_id]
             if prefetch_layers == -1:
@@ -1549,4 +1638,6 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
                 completed.add(req_id)
 
         self._deferred_finished_req_ids.difference_update(completed)
+        if self.kvstore is not None:
+            self._update_worker_put_drain(self._last_gpu_drain_puts)
         return (completed or None), (finished_recving or None)

@@ -160,6 +160,18 @@ class KVStoreRemote:
         """Runs KVStoreLocal.sort_priority_level on the daemon."""
         self._json(rpc.SORT_PRIORITY_LEVEL, priority)
 
+    def set_low_priority_drain(self, enabled: bool) -> None:
+        return None
+
+    def reclaim_completed_puts(self) -> None:
+        return None
+
+    def staging_free_ratio(self) -> Optional[float]:
+        return None
+
+    def has_pending_puts(self) -> bool:
+        return False
+
     def _wait(self, results: Dict[str, RemoteTask], layer_names, wait: bool, what: str) -> bool:
         if self.has_only_mode:
             raise RuntimeError(f"{what}() not available in has-only mode (kv_caches not provided)")

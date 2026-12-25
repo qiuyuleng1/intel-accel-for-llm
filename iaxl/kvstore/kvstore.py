@@ -303,6 +303,34 @@ class KVStoreLocal:
         # Sorts the waiting load tasks of level `priority` by layer.
         self.tensorzip.sort_priority_level(priority)
 
+    def set_low_priority_drain(self, enabled: bool) -> None:
+        if self.has_only_mode:
+            raise RuntimeError(
+                "set_low_priority_drain() not available in has-only mode"
+            )
+        self.tensorzip.set_low_priority_drain(enabled)
+
+    def reclaim_completed_puts(self) -> None:
+        if self.has_only_mode:
+            raise RuntimeError(
+                "reclaim_completed_puts() not available in has-only mode"
+            )
+        self.tensorzip.reclaim_completed_puts()
+
+    def staging_free_ratio(self) -> Optional[float]:
+        if self.has_only_mode:
+            raise RuntimeError(
+                "staging_free_ratio() not available in has-only mode"
+            )
+        return self.tensorzip.staging_free_ratio()
+
+    def has_pending_puts(self) -> bool:
+        if self.has_only_mode:
+            raise RuntimeError(
+                "has_pending_puts() not available in has-only mode"
+            )
+        return self.tensorzip.has_pending_puts()
+
     def get_wait(
         self,
         get_results: Dict[str, Task],

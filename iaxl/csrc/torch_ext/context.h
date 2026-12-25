@@ -209,11 +209,7 @@ inline TaskQueue &d2h_queue() {
 }
 
 inline TaskQueue &omp_queue() {
-    constexpr size_t kLowPriorityHighWatermark = 256;
-    constexpr size_t kLowPriorityLowWatermark = 128;
-    constexpr size_t kLowPriorityDrainBatch = 2;
-    static TaskQueue queue("OMP-Main", kLowPriorityHighWatermark, kLowPriorityLowWatermark,
-                           kLowPriorityDrainBatch);
+    static TaskQueue queue("OMP-Main");
     static const bool initialized = []() {
         if (envs.IAXL_USE_OMP) {
             int omp_threads = envs.IAXL_OMP_THREAD_NUM;

@@ -236,6 +236,7 @@ class LoadBudgetConfig:
     sync_load_max_reqs: int
     async_load_max_reqs: int
     early_start_layers: int = -1
+    prefetch_token_budget: int = 0
 
 
 def build_load_budget_config(
@@ -246,11 +247,17 @@ def build_load_budget_config(
     async_load_max_reqs: int = 0,
     early_start_layers: int = -1,
     num_layers: Optional[int] = None,
+    prefetch_token_budget: int = 0,
 ) -> LoadBudgetConfig:
     if load_token_budget < 0:
         raise ValueError(
             "KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET must be >= 0, got "
             f"{load_token_budget}"
+        )
+    if prefetch_token_budget < 0:
+        raise ValueError(
+            "KVSHRINK_VLLM_KV_PREFETCH_TOKEN_BUDGET must be >= 0, got "
+            f"{prefetch_token_budget}"
         )
     if not math.isfinite(prefetch_budget_ratio) or prefetch_budget_ratio < 0.0:
         raise ValueError(
@@ -285,9 +292,16 @@ def build_load_budget_config(
             )
     token_mode_enabled = load_token_budget > 0
     req_mode_enabled = sync_load_max_reqs > 0 or async_load_max_reqs > 0
-    if token_mode_enabled and req_mode_enabled:
+    prefetch_only_enabled = prefetch_token_budget > 0
+    enabled_modes = (
+        int(token_mode_enabled)
+        + int(req_mode_enabled)
+        + int(prefetch_only_enabled)
+    )
+    if enabled_modes > 1:
         raise ValueError(
-            "Cannot enable both KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET and "
+            "Cannot combine KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET, "
+            "KVSHRINK_VLLM_KV_PREFETCH_TOKEN_BUDGET, and "
             "KVSHRINK_VLLM_KV_SYNC_LOAD_MAX_REQS / "
             "KVSHRINK_VLLM_KV_ASYNC_LOAD_MAX_REQS"
         )
@@ -301,10 +315,11 @@ def build_load_budget_config(
             "KVSHRINK_VLLM_KV_ASYNC_LOAD_MAX_REQS > 0 requires "
             "KVSHRINK_VLLM_KV_SYNC_LOAD_MAX_REQS > 0"
         )
-    if early_start_layers != -1 and not token_mode_enabled and not req_mode_enabled:
+    if early_start_layers != -1 and enabled_modes == 0:
         raise ValueError(
             "KVSHRINK_VLLM_KV_EARLY_START_LAYERS requires "
-            "KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET > 0 or "
+            "KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET > 0, "
+            "KVSHRINK_VLLM_KV_PREFETCH_TOKEN_BUDGET > 0, or "
             "KVSHRINK_VLLM_KV_SYNC_LOAD_MAX_REQS > 0"
         )
     if early_start_layers != -1 and token_mode_enabled and prefetch_budget_ratio == 0.0:
@@ -330,6 +345,14 @@ def build_load_budget_config(
             load_token_budget,
             mode,
         )
+    elif prefetch_only_enabled:
+        mode = "prefetch_only"
+        logger.warning(
+            "Ignoring KVSHRINK_VLLM_KV_ASYNC_LOAD_* because "
+            "KVSHRINK_VLLM_KV_PREFETCH_TOKEN_BUDGET=%d enables %s mode",
+            prefetch_token_budget,
+            mode,
+        )
     elif req_mode_enabled:
         mode = "req_concurrency"
         logger.warning(
@@ -350,6 +373,7 @@ def build_load_budget_config(
         sync_load_max_reqs=sync_load_max_reqs,
         async_load_max_reqs=async_load_max_reqs,
         early_start_layers=early_start_layers,
+        prefetch_token_budget=prefetch_token_budget,
     )
 
 
@@ -395,6 +419,17 @@ def load_load_budget_config_from_env(
             f"{early_start_text!r}"
         ) from error
 
+    prefetch_budget_text = source.get("KVSHRINK_VLLM_KV_PREFETCH_TOKEN_BUDGET", "0")
+    if not prefetch_budget_text:
+        raise ValueError("KVSHRINK_VLLM_KV_PREFETCH_TOKEN_BUDGET must not be empty")
+    try:
+        prefetch_token_budget = int(prefetch_budget_text)
+    except ValueError as error:
+        raise ValueError(
+            "KVSHRINK_VLLM_KV_PREFETCH_TOKEN_BUDGET must be an integer, got "
+            f"{prefetch_budget_text!r}"
+        ) from error
+
     return build_load_budget_config(
         load_token_budget=required_int("KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET"),
         prefetch_budget_ratio=required_float(
@@ -411,4 +446,5 @@ def load_load_budget_config_from_env(
         ),
         early_start_layers=early_start_layers,
         num_layers=num_layers,
+        prefetch_token_budget=prefetch_token_budget,
     )
