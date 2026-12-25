@@ -237,6 +237,7 @@ class LoadBudgetConfig:
     async_load_max_reqs: int
     early_start_layers: int = -1
     prefetch_token_budget: int = 0
+    put_drain_low_free_ratio: float = 0.20
 
 
 def build_load_budget_config(
@@ -248,6 +249,7 @@ def build_load_budget_config(
     early_start_layers: int = -1,
     num_layers: Optional[int] = None,
     prefetch_token_budget: int = 0,
+    put_drain_low_free_ratio: float = 0.20,
 ) -> LoadBudgetConfig:
     if load_token_budget < 0:
         raise ValueError(
@@ -263,6 +265,15 @@ def build_load_budget_config(
         raise ValueError(
             "KVSHRINK_VLLM_KV_PREFETCH_BUDGET_RATIO must be a finite "
             f"number >= 0, got {prefetch_budget_ratio}"
+        )
+    if (
+        not math.isfinite(put_drain_low_free_ratio)
+        or put_drain_low_free_ratio < 0.0
+        or put_drain_low_free_ratio >= 1.0
+    ):
+        raise ValueError(
+            "KVSHRINK_VLLM_KV_PUT_DRAIN_LOW_FREE_RATIO must be in [0, 1), got "
+            f"{put_drain_low_free_ratio}"
         )
     if load_token_budget_promote_cap not in (0, 1):
         raise ValueError(
@@ -374,6 +385,7 @@ def build_load_budget_config(
         async_load_max_reqs=async_load_max_reqs,
         early_start_layers=early_start_layers,
         prefetch_token_budget=prefetch_token_budget,
+        put_drain_low_free_ratio=put_drain_low_free_ratio,
     )
 
 
@@ -430,6 +442,21 @@ def load_load_budget_config_from_env(
             f"{prefetch_budget_text!r}"
         ) from error
 
+    put_drain_ratio_text = source.get(
+        "KVSHRINK_VLLM_KV_PUT_DRAIN_LOW_FREE_RATIO", "0.20"
+    )
+    if not put_drain_ratio_text:
+        raise ValueError(
+            "KVSHRINK_VLLM_KV_PUT_DRAIN_LOW_FREE_RATIO must not be empty"
+        )
+    try:
+        put_drain_low_free_ratio = float(put_drain_ratio_text)
+    except ValueError as error:
+        raise ValueError(
+            "KVSHRINK_VLLM_KV_PUT_DRAIN_LOW_FREE_RATIO must be a float, got "
+            f"{put_drain_ratio_text!r}"
+        ) from error
+
     return build_load_budget_config(
         load_token_budget=required_int("KVSHRINK_VLLM_KV_LOAD_TOKEN_BUDGET"),
         prefetch_budget_ratio=required_float(
@@ -447,4 +474,5 @@ def load_load_budget_config_from_env(
         early_start_layers=early_start_layers,
         num_layers=num_layers,
         prefetch_token_budget=prefetch_token_budget,
+        put_drain_low_free_ratio=put_drain_low_free_ratio,
     )

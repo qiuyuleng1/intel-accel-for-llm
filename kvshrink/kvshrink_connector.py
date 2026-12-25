@@ -56,8 +56,6 @@ ReqId = str
 LOAD_PRIORITY_P0 = 0
 LOAD_PRIORITY_P1 = 1
 LOAD_PRIORITY_P2 = 2
-PUT_DRAIN_LOW_FREE_RATIO = 0.20
-PUT_DRAIN_HIGH_FREE_RATIO = 0.40
 
 @dataclass
 class ReqMeta:
@@ -325,6 +323,12 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
         self.sync_load_max_reqs = self._load_budget_config.sync_load_max_reqs
         self.async_load_max_reqs = self._load_budget_config.async_load_max_reqs
         self.early_start_layers = self._load_budget_config.early_start_layers
+        self._put_drain_low_free_ratio = (
+            self._load_budget_config.put_drain_low_free_ratio
+        )
+        self._put_drain_high_free_ratio = min(
+            1.0, self._put_drain_low_free_ratio * 2.0
+        )
         self.compute_token_budget = (
             vllm_config.scheduler_config.max_num_batched_tokens
         )
@@ -921,7 +925,7 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
         self._gpu_block_pool = gpu_block_pool
 
     def _update_gpu_kv_drain_puts(self) -> bool:
-        if self._gpu_block_pool is None:
+        if self._gpu_block_pool is None or self._put_drain_low_free_ratio == 0.0:
             self._gpu_kv_drain_puts = False
             return False
         free_ratio = 1.0 - self._gpu_block_pool.get_usage()
@@ -929,9 +933,15 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
         for count in self._finished_unfreed_blocks.values():
             unfreed_blocks += count
         if not self._gpu_kv_drain_puts:
-            if free_ratio <= PUT_DRAIN_LOW_FREE_RATIO and unfreed_blocks > 0:
+            if (
+                free_ratio <= self._put_drain_low_free_ratio
+                and unfreed_blocks > 0
+            ):
                 self._gpu_kv_drain_puts = True
-        elif free_ratio >= PUT_DRAIN_HIGH_FREE_RATIO or unfreed_blocks == 0:
+        elif (
+            free_ratio >= self._put_drain_high_free_ratio
+            or unfreed_blocks == 0
+        ):
             self._gpu_kv_drain_puts = False
         return self._gpu_kv_drain_puts
 
@@ -1457,11 +1467,11 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
         self._last_gpu_drain_puts = gpu_drain_puts
         store = self._store()
         free_ratio = store.staging_free_ratio()
-        if free_ratio is None:
+        if free_ratio is None or self._put_drain_low_free_ratio == 0.0:
             self._staging_drain_puts = False
         else:
             if (
-                free_ratio <= PUT_DRAIN_LOW_FREE_RATIO
+                free_ratio <= self._put_drain_low_free_ratio
                 or self._staging_drain_puts
             ):
                 store.reclaim_completed_puts()
@@ -1470,13 +1480,13 @@ class KVShrinkConnector(KVConnectorBase_V1, SupportsHMA):
             if not self._staging_drain_puts:
                 if (
                     free_ratio is not None
-                    and free_ratio <= PUT_DRAIN_LOW_FREE_RATIO
+                    and free_ratio <= self._put_drain_low_free_ratio
                     and has_puts
                 ):
                     self._staging_drain_puts = True
             elif (
                 free_ratio is None
-                or free_ratio >= PUT_DRAIN_HIGH_FREE_RATIO
+                or free_ratio >= self._put_drain_high_free_ratio
                 or not has_puts
             ):
                 self._staging_drain_puts = False

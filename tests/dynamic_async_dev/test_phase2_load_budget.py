@@ -304,6 +304,8 @@ def make_connector(
     connector.early_start_layers = early_start_layers
     connector.prefetch_token_budget = prefetch_token_budget
     connector.compute_token_budget = compute_token_budget
+    connector._put_drain_low_free_ratio = 0.20
+    connector._put_drain_high_free_ratio = 0.40
     connector._load_budget_config = LoadBudgetConfig(
         mode=resolved_mode,
         load_token_budget=load_token_budget,
